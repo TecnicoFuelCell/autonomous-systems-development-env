@@ -1,0 +1,71 @@
+"""Entry point: tfc-asdev [--demo [--demo-fail build|clone|ssh|docker]]."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import tempfile
+
+import fluentqt
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="tfc-asdev", description="TFC autonomous-systems environment setup.")
+    parser.add_argument("--demo", action="store_true", help="simulated machine in a throwaway home folder")
+    parser.add_argument("--demo-fail", choices=["build", "clone", "ssh", "docker"], help="show an error state in demo mode")
+    parser.add_argument("--demo-speed", type=float, default=1.0, help=argparse.SUPPRESS)
+    parser.add_argument("--home", help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+
+    fluentqt.prepare_high_dpi_application()
+    from PySide6.QtWidgets import QApplication
+
+    from tfc_asdev import config as cfg
+    from tfc_asdev.gui import theme
+    from tfc_asdev.gui.model import SetupModel
+    from tfc_asdev.gui.window import MainWindow
+    from tfc_asdev.gui.workers import run_async
+    from tfc_asdev.paths import AppPaths
+    from tfc_asdev.platform import PlatformInfo, detect
+    from tfc_asdev.runner import SystemRunner
+
+    app = QApplication.instance() or QApplication(sys.argv)
+    app.setApplicationName("tfc-asdev")
+    fluentqt.initialize_resources()
+
+    if args.demo:
+        from tfc_asdev.gui.demo import DEMO_PLATFORM, DemoRunner
+        home = args.home or tempfile.mkdtemp(prefix="tfc-asdev-demo-")
+        runner = DemoRunner(fail=args.demo_fail, speed=args.demo_speed)
+    else:
+        home = args.home
+        runner = SystemRunner()
+    paths = AppPaths.for_user(home)
+
+    # Theme and text size first, so the splash already looks right.
+    try:
+        saved = cfg.load_overrides(paths) or cfg.load_overrides(paths, draft=True) or {}
+    except cfg.ConfigError:
+        saved = {}
+    ui = cfg.effective_config(saved).get("ui", {})
+    theme.apply(ui.get("theme", "system"), ui.get("text_scale", 1.0))
+
+    window = MainWindow(demo=args.demo)
+    window.set_startup_ui(ui)
+    window.show()
+    window.show_splash()
+    window.splash_step(1, "Detecting this computer")
+
+    def detect_platform() -> PlatformInfo:
+        return DEMO_PLATFORM if args.demo else detect(runner)
+
+    def ready(platform: PlatformInfo) -> None:
+        window.splash_step(2, "Loading your settings")
+        window.attach(SetupModel(paths, runner, platform))
+
+    run_async(detect_platform, ready, lambda _trace: ready(PlatformInfo(None, "unknown", None, "Unknown")))
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

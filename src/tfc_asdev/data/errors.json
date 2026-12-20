@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "errors": [
+    {
+      "id": "ssh-publickey",
+      "pattern": "Permission denied \\(publickey\\)|Could not read from remote repository",
+      "title": "No SSH access to {repo}",
+      "fix": "Add an SSH key to your GitHub account, then retry.",
+      "help_url": "https://docs.github.com/en/authentication/connecting-to-github-with-ssh"
+    },
+    {
+      "id": "docker-permission",
+      "pattern": "permission denied while trying to connect to the Docker daemon",
+      "title": "Docker permission",
+      "fix": "Your user is not in the docker group. Run this, then log out and back in.",
+      "command": "sudo usermod -aG docker $USER"
+    },
+    {
+      "id": "docker-not-running",
+      "pattern": "Cannot connect to the Docker daemon|Is the docker daemon running",
+      "title": "Docker is not running",
+      "fix": "Start Docker, then retry.",
+      "command": "sudo systemctl start docker"
+    },
+    {
+      "id": "nvidia-runtime",
+      "pattern": "unknown or invalid runtime name: nvidia|could not select device driver .* with capabilities: \\[\\[gpu\\]\\]",
+      "title": "NVIDIA Container Toolkit missing",
+      "fix": "Install the NVIDIA Container Toolkit, then retry.",
+      "help_url": "https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html"
+    },
+    {
+      "id": "no-space",
+      "pattern": "No space left on device",
+      "title": "No space left on device",
+      "fix": "The image needs about 25 GB free. Free up disk space, then retry."
+    },
+    {
+      "id": "no-network",
+      "pattern": "Could not resolve host|Temporary failure in name resolution|Network is unreachable|Connection timed out|timed out",
+      "title": "No network connection",
+      "fix": "Check the network connection, then retry."
+    },
+    {
+      "id": "branch-not-found",
+      "pattern": "Remote branch .* not found|couldn't find remote ref",
+      "title": "Branch not found",
+      "fix": "Pick another branch for {repo}, then retry."
+    },
+    {
+      "id": "folder-not-empty",
+      "pattern": "already exists and is not an empty directory",
+      "title": "Folder is not empty",
+      "fix": "Choose another folder or empty it, then retry."
+    },
+    {
+      "id": "compose-missing",
+      "pattern": "no compose\\.yaml in",
+      "title": "Docker repository is out of date",
+      "fix": "Pull the latest autonomous-systems-docker (it needs compose.yaml), then retry."
+    },
+    {
+      "id": "container-name-conflict",
+      "pattern": "Conflict\\. The container name .* is already in use",
+      "title": "Container name already used",
+      "fix": "Another container already has this name. Choose another name or remove that container."
+    }
+  ]
+}

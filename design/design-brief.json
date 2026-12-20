@@ -1,0 +1,736 @@
+{
+  "contract_version": 4,
+  "application": "tfc-asdev",
+  "profile": "full",
+  "author_id": "agent-cursor",
+  "recipe_id": "focused-utility",
+  "identity": {
+    "primary_object": "The user's development environment: folders, repository clones, the Docker image and the single container",
+    "dominant_time_model": "Ordered run: a planned list of changes applied one after another, with a long image build in the middle",
+    "core_outcome": "A working container the user can enter with tfc enter, with every created item recorded so it can be changed or removed later",
+    "hero_interaction": "Watch the apply run, especially the image build, understand what is happening, and recover from a warning or failure",
+    "signature_surface": "The Review & apply step while the image builds"
+  },
+  "references": {
+    "aligned": {
+      "name": "FluentQt Gallery Stepper and ProgressBar samples",
+      "fit": "Same component family and a linear, application-controlled step model that matches the four-step wizard",
+      "transferred_traits": [
+        "Completed, current and pending step states with the accent reserved for the current step",
+        "Determinate progress with a caption naming the current unit of work"
+      ],
+      "rejected_traits": [
+        "Gallery sample framing and demo copy; every string here comes from the product fixture"
+      ]
+    },
+    "contrast": {
+      "name": "docker compose build --progress=plain in a terminal",
+      "fit": "What users see today when building the image by hand; exposes a log-first composition",
+      "transferred_traits": [
+        "BuildKit step numbering (#N [k/M]) as the source of real progress",
+        "Cached versus rebuilt steps as meaningful information"
+      ],
+      "rejected_traits": [
+        "A wall of scrolling text with no summary of where the build is or what failed"
+      ]
+    }
+  },
+  "taste_context": {
+    "user_signals": [
+      "Wants a modern, responsive look using FluentQt",
+      "Elements must be consistent in color and size, with no text overflow",
+      "Light/dark switch on every page, saved as a preference",
+      "Stepper for configuration steps; the build page must show progress and terminal output",
+      "Navigation must be intuitive and use Fluent design icons"
+    ],
+    "project_signals": [
+      "TFC Autonomous Systems logo: off-white 60-degree legs and a cyan (#00E5FF) arrow on near-black (#070B14)",
+      "Users are team members comfortable with git, Docker and ROS 2 terminology",
+      "Existing workflow is the jetson bash CLI and docker compose output"
+    ],
+    "non_ui_reference": {
+      "name": "Aircraft pre-flight checklist and a wiring/mount diagram",
+      "source": "Domain analogy for ordered verification (checklist) and for host-to-container path mapping (diagram)",
+      "transferred_traits": [
+        "Each item is checked off in order and problems stay visible next to the item",
+        "Connections are drawn only where they carry meaning"
+      ],
+      "rejected_traits": [
+        "Skeuomorphic paper, clipboards or cockpit decoration"
+      ]
+    },
+    "recent_patterns_to_avoid": [
+      "Generic settings-page grid of identical rounded cards for every item",
+      "Hero dashboard with oversized numbers and gradients that carry no information"
+    ]
+  },
+  "subject_vernacular": {
+    "materials": [
+      "Terminal output (monospace, numbered BuildKit steps)",
+      "Folder trees and container paths"
+    ],
+    "artifacts": [
+      "Repository clones on fixed branches",
+      "The tfc-ros2-jazzy image and the tfc-autonomous container"
+    ],
+    "instruments": [
+      "tfc enter <repo>",
+      "Docker build with cached and rebuilt steps"
+    ],
+    "verbs": [
+      "Clone",
+      "Build",
+      "Mount",
+      "Enter",
+      "Retry"
+    ],
+    "tempo": "Mostly waiting and occasional checking during a 10 to 40 minute first setup; rare quick edits afterwards"
+  },
+  "art_direction": {
+    "desired_impression": [
+      "Trustworthy: every change is listed before and while it happens",
+      "Calm during a long build: progress is legible at a glance",
+      "Technical but not intimidating: real paths and commands, explained in plain words"
+    ],
+    "visual_world": "A pre-flight check for a robot's workbench: an ordered list of verifiable steps, where the long build leaves a readable trace and folders on the computer visibly land at fixed places inside the container",
+    "signature_element": "The apply run as an ordered trace where the image build shows real step-of-total progress from Docker's own numbering",
+    "typography_voice": "Plain Fluent text roles for UI; monospace only for terminal output, container paths and tfc commands, so code-like text is instantly recognizable",
+    "palette_strategy": "Neutral Fluent surfaces in Light and Dark with the default Fluent accent (#005FB8 Light, #60CDFF Dark) as the only accent, marking the current step, running progress and active links; the logo cyan was rejected by the product owner as too bright and appears only inside the title-bar mark; success/caution/critical colors only for task status",
+    "motion_voice": "Only the running ring and progress bars move; no decorative motion; reduced motion freezes the ring and keeps determinate bars",
+    "aesthetic_risk": {
+      "move": "Show Docker's internal build steps (cached, built, running, waiting) instead of a single opaque spinner",
+      "evidence": "Builds take long and cache hits matter: users want to know whether a rebuild reuses layers and where a failure happened",
+      "quiet_zone": "Everything around the build stays neutral: completed tasks use muted text and small status icons",
+      "usability_guard": "Step numbers and a text caption accompany every color state; works in Light, Dark and High Contrast; no information by color alone",
+      "fallback": "If BuildKit output cannot be parsed, show an indeterminate bar with the latest output line"
+    },
+    "anti_goals": [
+      "Every task in its own heavy card",
+      "Decorative gradients, glows or oversized numbers",
+      "Hiding the terminal output entirely",
+      "Raw protocol labels or unexplained identifiers without a plain-language caption"
+    ],
+    "content_fixture": {
+      "id": "first-setup-build-desktop",
+      "source": "Synthetic fixture derived from the agreed design (docs/design.md), autonomous-systems-docker Dockerfile steps and BuildKit output format; GPU model is illustrative",
+      "scenario": "First-run setup on an x86_64 desktop: folders created and five repositories cloned (simulation with a duplicate-submodule warning), image build at step 9 of 14, container and shortcuts pending",
+      "required_strings": [
+        "Build image tfc-ros2-jazzy:desktop",
+        "Step 9 of 14",
+        "Cloned with a warning: duplicate submodule entry for ros2_ws/src/core",
+        "tfc-autonomous",
+        "~/tfc-autonomous"
+      ],
+      "required_states": [
+        "Completed tasks with durations",
+        "Running image build with live output",
+        "Warning on the simulation clone",
+        "Pending container and shortcut tasks"
+      ]
+    }
+  },
+  "genericity_review": {
+    "default_solution": "A NavigationView settings app with a centered spinner and a 'Building...' label during setup, and every option as an identical SettingCard",
+    "detected_cliches": [
+      "Indeterminate spinner for a 15-minute build",
+      "One rounded card per task row in the first checklist draft",
+      "Warning text truncated in a single-line InfoBar"
+    ],
+    "revisions": [
+      {
+        "from": "Indeterminate spinner for the build",
+        "to": "Determinate progress from BuildKit step numbers, and a per-step layer strip in the console concept",
+        "reason": "The build is the longest and most failure-prone task; real progress builds trust"
+      },
+      {
+        "from": "Card per task row",
+        "to": "Plain rows with status icons grouped under Workspace / Docker / Shortcuts; only the running build gets a surface",
+        "reason": "Reserves elevation for the one item that needs attention"
+      },
+      {
+        "from": "Single-line truncated warning",
+        "to": "Multi-line InfoBar and an inline caption under the affected task",
+        "reason": "No text overflow; the warning explains itself next to its cause"
+      },
+      {
+        "from": "Revision 1: every task, detail and duration visible at once; logo cyan accent",
+        "to": "Revision 2: groups collapse to one row with icon counts, short names (vehicle, simulation), details in tooltips, no step descriptions in the rail, default Fluent accent",
+        "reason": "Product-owner feedback: too much text made it hard to know where to focus, and the cyan was too bright"
+      }
+    ],
+    "recognizable_without_brand": "Without the logo or cyan, the product is still recognizable by its ordered apply trace with real Docker step progress, tfc enter commands, and host-to-container paths"
+  },
+  "tuning_axes": {
+    "density": {
+      "value": 2,
+      "note": "Revision 2: little text per screen; finished and waiting groups collapse to one row with icon counts; details only in tooltips or when expanded"
+    },
+    "contrast": {
+      "value": 2,
+      "note": "Quiet surfaces; emphasis only on the running task and warnings"
+    },
+    "material_depth": {
+      "value": 2,
+      "note": "Mostly flat on the window material; one Card for the active surface"
+    },
+    "corner_softness": {
+      "value": 2,
+      "note": "Fluent control and overlay radii (4/8 px); no extra rounding"
+    },
+    "motion_energy": {
+      "value": 1,
+      "note": "Only progress indicators move"
+    },
+    "visual_expressiveness": {
+      "value": 2,
+      "note": "Restrained; the build progress is the one expressive element"
+    }
+  },
+  "concepts": [
+    {
+      "id": "preflight-checklist",
+      "title": "Pre-flight checklist",
+      "topology": "linear-step-flow",
+      "primary_surface": "Grouped checklist of planned changes with the running task expanded inline",
+      "hero_interaction": "Follow the checklist top to bottom; the running build expands in place with progress and the last output lines",
+      "layout_regions": [
+        {
+          "id": "step-rail",
+          "placement": "left",
+          "lifetime": "persistent",
+          "priority": "supporting"
+        },
+        {
+          "id": "checklist",
+          "placement": "center",
+          "lifetime": "persistent",
+          "priority": "hero"
+        },
+        {
+          "id": "running-detail",
+          "placement": "center",
+          "lifetime": "conditional",
+          "priority": "primary"
+        },
+        {
+          "id": "wizard-actions",
+          "placement": "bottom",
+          "lifetime": "persistent",
+          "priority": "primary"
+        }
+      ],
+      "narrow_behavior": "The vertical step rail collapses to a compact horizontal stepper above the checklist; task details move under titles",
+      "failure_risk": "The inline log is short; users who want the full build output need one click to open it",
+      "preferred_components": [
+        "stepper",
+        "progress-bar",
+        "progress-ring",
+        "card",
+        "button"
+      ],
+      "scores": {
+        "workflow_fit": 5,
+        "state_visibility": 4,
+        "responsiveness": 4,
+        "component_semantics": 5,
+        "implementation_risk": 5,
+        "distinctiveness": 3
+      },
+      "visual_direction": {
+        "name": "Pre-flight checklist",
+        "composition_character": "Document-like reading from top to bottom; the left rail is the wizard and later becomes the navigation pane with the same names and icons",
+        "palette_strategy": "Neutral surfaces; accent only on the current step and progress; status icons in semantic colors",
+        "type_strategy": "Title for the step, Body for tasks, Caption for details and durations; monospace only inside the log",
+        "icon_strategy": "Fluent outline status icons (checkmark circle, warning, circle) at 20 px in a fixed slot so titles align",
+        "subject_translation": "Planned changes become a checklist grouped by Workspace, Docker and Shortcuts, matching the stepper",
+        "signature_move": "The running task expands in place into a progress card with the latest build output",
+        "aesthetic_risk": "Inline expansion shifts the rows below while running",
+        "risk_guard": "Expansion happens once when the task starts; no reflow on every log line",
+        "restraint_rule": "No card per row; only the running task gets a surface"
+      },
+      "visual_scores": {
+        "workflow_fit": {
+          "score": 5,
+          "note": "Matches the wizard exactly; the whole plan and its state are readable at a glance"
+        },
+        "product_signature": {
+          "score": 3,
+          "note": "Clear and calm, but closest to a standard installer"
+        },
+        "visual_hierarchy": {
+          "score": 4,
+          "note": "Running task stands out; completed rows recede"
+        },
+        "density_and_typography": {
+          "score": 4,
+          "note": "Comfortable rows; detail captions on the right are easy to skip"
+        },
+        "theme_and_material": {
+          "score": 4,
+          "note": "Works in Light and Dark with only token colors"
+        },
+        "iconography": {
+          "score": 4,
+          "note": "One outline family, fixed slot, semantic colors"
+        },
+        "surface_composition": {
+          "score": 4,
+          "note": "Rail divider plus one card; no nested containers"
+        },
+        "responsive_quality": {
+          "score": 4,
+          "note": "Rail can collapse to a horizontal stepper; rows elide in the middle"
+        },
+        "state_and_interaction_polish": {
+          "score": 4,
+          "note": "Done, warning, running and waiting states are all visible"
+        }
+      },
+      "comp": {
+        "path": "concepts/preflight-checklist-light.png",
+        "fidelity": "high",
+        "source_kind": "raster",
+        "theme": "light",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "content_fixture_id": "first-setup-build-desktop"
+      }
+    },
+    {
+      "id": "build-console",
+      "title": "Build console",
+      "topology": "split-plan-console",
+      "primary_surface": "Large build output panel with a per-step layer strip, next to a compact apply plan",
+      "hero_interaction": "Watch the build step by step, follow or pause the output, and spot cached versus rebuilt steps",
+      "layout_regions": [
+        {
+          "id": "stepper",
+          "placement": "top",
+          "lifetime": "persistent",
+          "priority": "supporting"
+        },
+        {
+          "id": "apply-plan",
+          "placement": "left",
+          "lifetime": "persistent",
+          "priority": "primary"
+        },
+        {
+          "id": "build-console",
+          "placement": "center",
+          "lifetime": "persistent",
+          "priority": "hero"
+        },
+        {
+          "id": "wizard-actions",
+          "placement": "bottom",
+          "lifetime": "persistent",
+          "priority": "primary"
+        }
+      ],
+      "narrow_behavior": "The apply plan becomes a collapsible drawer above the console; the layer strip drops step numbers below 640 px",
+      "failure_risk": "Can feel intimidating for users who do not care about build details; the console dominates even when nothing is building",
+      "preferred_components": [
+        "stepper",
+        "progress-ring",
+        "info-bar",
+        "toggle-switch",
+        "button"
+      ],
+      "scores": {
+        "workflow_fit": 4,
+        "state_visibility": 5,
+        "responsiveness": 3,
+        "component_semantics": 4,
+        "implementation_risk": 3,
+        "distinctiveness": 5
+      },
+      "visual_direction": {
+        "name": "Build console",
+        "composition_character": "Split view: narrow plan on the left, the console as the dominant surface on the right",
+        "palette_strategy": "Accent fills built steps and outlines the running one; cached steps are neutral gray; output panel on a recessed surface",
+        "type_strategy": "Subtitle for the build heading, compact Body for the plan, monospace output at 13 px",
+        "icon_strategy": "Small 16 px status icons in the plan; cube icon for the image; icon-only copy/save with tooltips",
+        "subject_translation": "Dockerfile steps become a segmented strip; BuildKit log stays the primary artifact",
+        "signature_move": "The layer strip: one segment per Dockerfile step showing cached, built, running and waiting",
+        "aesthetic_risk": "Custom-painted layer strip outside the stock component set",
+        "risk_guard": "Painted only with theme tokens, step numbers under each segment, legend with text, falls back to a ProgressBar",
+        "restraint_rule": "No color in the log except the current step line"
+      },
+      "visual_scores": {
+        "workflow_fit": {
+          "score": 4,
+          "note": "Excellent while building; less relevant for the other tasks"
+        },
+        "product_signature": {
+          "score": 5,
+          "note": "The layer strip is specific to Docker builds and recognizable without branding"
+        },
+        "visual_hierarchy": {
+          "score": 4,
+          "note": "Build heading and strip lead; output fills the rest"
+        },
+        "density_and_typography": {
+          "score": 4,
+          "note": "Dense but readable; monospace confined to the console"
+        },
+        "theme_and_material": {
+          "score": 4,
+          "note": "Recessed output surface reads well in both themes"
+        },
+        "iconography": {
+          "score": 4,
+          "note": "Consistent outline family; icon-only buttons have tooltips"
+        },
+        "surface_composition": {
+          "score": 4,
+          "note": "Two panes split by a divider; one highlighted row"
+        },
+        "responsive_quality": {
+          "score": 3,
+          "note": "Needs a drawer for the plan at narrow widths"
+        },
+        "state_and_interaction_polish": {
+          "score": 5,
+          "note": "Follow output toggle, cancel build, warning InfoBar and per-step states"
+        }
+      },
+      "comp": {
+        "path": "concepts/build-console-light.png",
+        "fidelity": "high",
+        "source_kind": "raster",
+        "theme": "light",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "content_fixture_id": "first-setup-build-desktop"
+      }
+    },
+    {
+      "id": "mount-map",
+      "title": "Mount map",
+      "topology": "two-column-mapping",
+      "primary_surface": "Map of folders on this computer linked to fixed paths inside the container, with the build inside the container node",
+      "hero_interaction": "See where every folder and repository will appear in the container and which tfc enter command opens it, while the image builds",
+      "layout_regions": [
+        {
+          "id": "stepper",
+          "placement": "top",
+          "lifetime": "persistent",
+          "priority": "supporting"
+        },
+        {
+          "id": "mount-map",
+          "placement": "center",
+          "lifetime": "persistent",
+          "priority": "hero"
+        },
+        {
+          "id": "output-drawer",
+          "placement": "bottom",
+          "lifetime": "conditional",
+          "priority": "supporting"
+        },
+        {
+          "id": "wizard-actions",
+          "placement": "bottom",
+          "lifetime": "persistent",
+          "priority": "primary"
+        }
+      ],
+      "narrow_behavior": "Columns stack: each host row shows its container path underneath with an arrow; connectors are hidden",
+      "failure_risk": "Explains mounts well but shows task progress less directly; the log is secondary",
+      "preferred_components": [
+        "stepper",
+        "card",
+        "progress-bar",
+        "progress-ring",
+        "button"
+      ],
+      "scores": {
+        "workflow_fit": 4,
+        "state_visibility": 3,
+        "responsiveness": 3,
+        "component_semantics": 4,
+        "implementation_risk": 3,
+        "distinctiveness": 5
+      },
+      "visual_direction": {
+        "name": "Mount map",
+        "composition_character": "Two aligned columns read left to right: computer to container",
+        "palette_strategy": "Neutral nodes; accent only on the active computer-to-container link while the image builds; dashed neutral lines for future mounts",
+        "type_strategy": "BodyStrong column headers, Body node titles, monospace for container paths and tfc enter commands",
+        "icon_strategy": "Desktop and cube icons head the two columns; status icons only on host nodes",
+        "subject_translation": "The fixed-container-path design becomes the layout itself",
+        "signature_move": "Each repository links to its tfc enter command and container path",
+        "aesthetic_risk": "Custom connector painting between widgets",
+        "risk_guard": "Connectors are decorative only; rows remain readable without them and collapse to a stacked list",
+        "restraint_rule": "No connectors without a real mount behind them"
+      },
+      "visual_scores": {
+        "workflow_fit": {
+          "score": 4,
+          "note": "Great for understanding the setup; weaker as a progress view"
+        },
+        "product_signature": {
+          "score": 5,
+          "note": "Host-to-container mapping is unique to this product"
+        },
+        "visual_hierarchy": {
+          "score": 3,
+          "note": "Many similar rows compete; the build sits in one corner"
+        },
+        "density_and_typography": {
+          "score": 4,
+          "note": "Single-line nodes keep it compact; monospace marks container side"
+        },
+        "theme_and_material": {
+          "score": 4,
+          "note": "Token colors throughout; connectors adapt to theme"
+        },
+        "iconography": {
+          "score": 4,
+          "note": "Shared family; column icons explain the two sides"
+        },
+        "surface_composition": {
+          "score": 3,
+          "note": "Many cards; could feel busy"
+        },
+        "responsive_quality": {
+          "score": 3,
+          "note": "Needs a stacked fallback below about 900 px"
+        },
+        "state_and_interaction_polish": {
+          "score": 4,
+          "note": "Pending mounts dashed, active link accent, warning on simulation"
+        }
+      },
+      "comp": {
+        "path": "concepts/mount-map-light.png",
+        "fidelity": "high",
+        "source_kind": "raster",
+        "theme": "light",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "content_fixture_id": "first-setup-build-desktop"
+      }
+    }
+  ],
+  "approval": {
+    "status": "approved",
+    "decision_maker_kind": "human",
+    "decision_maker_id": "xitwang",
+    "decided_at": "2026-12-20T02:40:00Z",
+    "selected_concept_id": "preflight-checklist",
+    "selection_reason": "Hybrid chosen by the product owner: the pre-flight checklist is the main frame (calm, readable, vertical stepper rail that becomes the navigation pane), extended with the build console's layer strip and large live output in the dedicated image build view, and the mount map reused for the container section of the Docker step and the Dashboard.",
+    "rejected_concept_reasons": {
+      "build-console": "Not used as the main frame because the console dominates even when no build is running; its layer strip, follow-output toggle and large output panel are adopted for the image build view.",
+      "mount-map": "Not used as the main frame because it is weaker as a progress view and busy for the apply run; its host-to-container mapping with tfc enter commands is adopted for the Docker step and the Dashboard."
+    }
+  },
+  "density": {
+    "chrome_height": 44,
+    "edge_inset": 24,
+    "related_gap": 8,
+    "section_gap": 24,
+    "control_height": 32,
+    "row_height": 36,
+    "icon_size": 20
+  },
+  "theme": {
+    "material": "mica",
+    "light_strategy": "Fluent Light surfaces; text primary/secondary/tertiary roles for task hierarchy; recessed canvas for terminal output",
+    "dark_strategy": "Fluent Dark surfaces; same roles; output panel slightly darker than the layer",
+    "palette_source": "FluentQt default theme tokens; logo colors only in the title-bar mark",
+    "palette_derivation": "No brand seed: the default Fluent accent and neutrals are used unchanged in Light and Dark (revision 2, product-owner feedback: logo cyan too bright)",
+    "brand_cues": [
+      "60-degree 'A' mark in the title bar painted from the logo geometry",
+      "Ordered trace of real steps rather than decorative branding"
+    ]
+  },
+  "iconography": {
+    "family": "Fluent UI System Icons Regular (bundled as FluentQt Icons)",
+    "provenance": "FluentQt wheel resources; upstream microsoft/fluentui-system-icons 1.1.328, MIT",
+    "source_strategy": "Reuse: the bundled family covers every needed action and status",
+    "style": "Regular outline, 20 px design grid",
+    "base_grid": 20,
+    "compact_glyph_size": 16,
+    "standard_glyph_size": 20,
+    "action_slot_size": 32,
+    "stroke_policy": "Only the upstream Regular weight",
+    "filled_policy": "No filled variants; selection is shown by the owning control",
+    "color_policy": "Icons inherit text color; success, caution and critical colors only for task status",
+    "icon_only_policy": "Icon-only buttons have a tooltip and accessible name and a 32 px target",
+    "application_icon_strategy": "Launcher icon from the logo mark on its near-black tile, exported at 16 to 256 px for the .desktop entry",
+    "in_app_mark_strategy": "Transparent mark painted from the logo polygons in the title bar, text color plus accent cyan",
+    "small_size_validation": "Check the mark at 16, 18 and 32 px in Light and Dark title bars",
+    "palette_seed": "None; default Fluent accent. The logo cyan (#00E5FF) and its light variant (#00A8C6) stay inside the mark only",
+    "prohibited": [
+      "emoji used as an action icon",
+      "mixed icon packs in one hierarchy",
+      "arbitrary Unicode glyphs or scaled raster icons"
+    ]
+  },
+  "copy_policy": {
+    "audience": "Team members setting up their own Linux machine; comfortable with git and Docker",
+    "voice": "Short, direct, names the real object (repository, image, container, folder)",
+    "locale_strategy": "English only for now; no fixed-width labels so text can grow",
+    "allowed_technical_terms": [
+      "repository",
+      "branch",
+      "submodule",
+      "image",
+      "container",
+      "mount",
+      "tfc enter"
+    ],
+    "compression_rules": [
+      "Task titles start with a verb and name the object: Clone autonomous-systems-core",
+      "Details go in a caption, not in the title",
+      "Warnings say what happened, whether it still works, and what to do"
+    ],
+    "state_vocabulary": [
+      "Waiting",
+      "Running",
+      "Done",
+      "Failed"
+    ],
+    "forbidden_patterns": [
+      "raw protocol method names",
+      "unexplained identifiers and filesystem paths",
+      "assistant self-narration such as I will or I can",
+      "unsupported marketing adjectives and duplicated help"
+    ]
+  },
+  "action_inventory": [
+    {
+      "action_id": "cancel-apply",
+      "owner_region": "wizard-actions",
+      "primary_entry": "Cancel apply button in the footer",
+      "primary_visible_when": "An apply run is in progress",
+      "responsive_fallback": "none",
+      "fallback_visible_when": "none",
+      "simultaneously_visible": false,
+      "coexistence_reason": "none"
+    },
+    {
+      "action_id": "finish-setup",
+      "owner_region": "wizard-actions",
+      "primary_entry": "Finish accent button in the footer",
+      "primary_visible_when": "Always on the Review & apply step; enabled when all tasks are done",
+      "responsive_fallback": "none",
+      "fallback_visible_when": "none",
+      "simultaneously_visible": false,
+      "coexistence_reason": "none"
+    },
+    {
+      "action_id": "retry-failed",
+      "owner_region": "wizard-actions",
+      "primary_entry": "Footer primary button becomes Retry after a task fails",
+      "primary_visible_when": "The apply run stopped on an error",
+      "responsive_fallback": "none",
+      "fallback_visible_when": "none",
+      "simultaneously_visible": false,
+      "coexistence_reason": "none"
+    },
+    {
+      "action_id": "change-text-size",
+      "owner_region": "title-bar",
+      "primary_entry": "Text size icon button in the title bar opening a Flyout with a 4-step Slider and Reset",
+      "primary_visible_when": "Always",
+      "responsive_fallback": "Ctrl + / Ctrl - / Ctrl 0 keyboard shortcuts and Settings > Text size",
+      "fallback_visible_when": "Always (keyboard and Settings page)",
+      "simultaneously_visible": true,
+      "coexistence_reason": "Settings page entry is the persistent preference view; the title-bar entry is the quick control"
+    },
+    {
+      "action_id": "toggle-theme",
+      "owner_region": "title-bar",
+      "primary_entry": "Sun/moon icon button in the title bar",
+      "primary_visible_when": "Always",
+      "responsive_fallback": "none",
+      "fallback_visible_when": "none",
+      "simultaneously_visible": false,
+      "coexistence_reason": "none"
+    }
+  ],
+  "component_decisions": [
+    {
+      "need": "Show build and overall progress",
+      "component_id": "progress-bar",
+      "decision": "must-use",
+      "reason": "Determinate progress from BuildKit step numbers"
+    },
+    {
+      "need": "Show wizard steps",
+      "component_id": "stepper",
+      "decision": "must-use",
+      "reason": "User asked for a stepper; supports completed, current and error states"
+    },
+    {
+      "need": "Running task indicator",
+      "component_id": "progress-ring",
+      "decision": "must-use",
+      "reason": "Small indeterminate ring in the task status slot"
+    }
+  ],
+  "implementation_spec": {
+    "source_concept_id": "preflight-checklist",
+    "container_model": "Fluent Window with a TitleBar (mark, app name, context caption, theme toggle). Wizard: a 232 px left rail with a vertical Stepper showing step names only, a divider, and a main column (max content width 880 px) with a step title, content and a footer bar (Cancel left; Back and the accent primary action right). After setup the rail is replaced by a NavigationView with the same names and icons. Review & apply: one overall progress bar, then one card per group (Workspace, Docker, Shortcuts) with an icon, name and status-icon counts; only the active group is expanded, and inside it only the running task shows progress and a Show output action. Image build view (from Show output and Docker > Rebuild): back arrow, cube icon, 'Building image', elapsed time, Stop build; 'Step k of M' plus the step name; compact legend; layer strip without numbers; Follow switch and icon-only copy/save; large output panel. Docker step: three setting rows (Platform, Container name, tfc enter opens) and a 'Folders in the container' list of host folder -> monospace container path rows; the repositories row expands to show repos.",
+    "semantic_tokens": [
+      "Default Fluent accent (no brand seed) only for the current step, progress fill, built/running layer segments and active links; systemSuccess/systemCaution/systemCritical only for status icons and counts; text primary/secondary/tertiary for done/detail/waiting hierarchy",
+      "Spacing on the 4 px grid: 24 px edge inset, 8 px related gap, 24 px section gap, 32 px controls, 34 to 36 px task rows; radii 4 px controls and 8 px overlays from the theme; output panel on bgCanvas (Light) or a darker layer (Dark) with a strokeCard border"
+    ],
+    "typography_roles": [
+      "Title for the step heading, Subtitle for rail and section headings, BodyStrong for group headers and running task, Body for task titles, Caption for details, durations and legends",
+      "Monospace (system fixed font, 12 to 13 px) only for build output, container paths and tfc commands"
+    ],
+    "component_families": [
+      "Stepper (vertical in wizard rail, compact horizontal when narrow), NavigationView after setup, ProgressBar (filling width), ProgressRing (task status), Card, InfoBar (multi-line for warnings), Button (Standard, Accent, Subtle, icon-only with tooltip), ToggleSwitch, FontIcon (Fluent UI System Icons Regular), Label with middle elision for paths",
+      "Custom painted with theme tokens only: layer strip, output panel, mount-map connectors"
+    ],
+    "state_grammar": [
+      "Task status icon slot: checkmark circle success = done, warning caution = done with warning, progress ring = running, circle tertiary = waiting, dismiss circle critical = failed (one-line reason + Show output), subtract circle tertiary = blocked by a failure",
+      "Error placement ladder (docs/design.md 'Error feedback'): field/row inline message under the row -> task row -> group header count (auto-expand on error) -> one page InfoBar only when the run stops -> Stepper Error state / NavigationView InfoBadge -> ProgressBar error style -> Toast for background events only -> ContentDialog only for destructive confirmations; one run-level Retry in the footer; mockups in direction/error-*.png",
+      "Layer segment: neutral fill = reused from cache, accent fill = built, accent outline with partial fill = running, outline = waiting; every state has a step number and legend text"
+    ],
+    "motion_cues": [
+      "Only the running ring and progress bars move; the running task expands once when it starts; with reduced motion the ring stops and determinate bars jump to their value"
+    ],
+    "responsive_rules": [
+      "Below about 1000 px the wizard rail collapses to a compact horizontal Stepper above the content and the NavigationView switches to compact mode; task details move under titles",
+      "Minimum window 900 x 600; no fixed-width labels; paths elide in the middle with a tooltip; the mount map stacks host and container rows below about 900 px",
+      "Text size 90/100/115/130% via fluentqt.set_font_scale (title-bar Flyout with a 4-step Slider, Ctrl +/-/0, saved as ui.text_scale); row heights from font metrics and the monospace font scaled with font_scale(); verified in direction/*-larger-*.png"
+    ],
+    "locked_decisions": [
+      "Checklist frame with the vertical stepper rail; groups collapse to one row with icon counts; only the active group is expanded; one focus per screen",
+      "Default Fluent accent only; short names with details in tooltips; monospace only for code-like text; Fluent UI System Icons only; theme toggle in the title bar on every page"
+    ],
+    "allowed_adaptations": [
+      "Native title bar behavior per platform, exact row heights for font metrics, and replacing custom painting with stock components if FluentQt adds an equivalent"
+    ],
+    "known_risks": [
+      "Custom-painted layer strip and connectors must follow theme changes and High Contrast; BuildKit output parsing must fall back to an indeterminate bar"
+    ],
+    "comparison_regions": [
+      "Revision 2 full windows (current contract): direction/review-apply-{light,dark}.png, direction/build-view-{light,dark}.png, direction/docker-step-{light,dark}.png",
+      "Original concept comps for reference only: concepts/preflight-checklist, concepts/build-console, concepts/mount-map"
+    ]
+  },
+  "planned_states": [
+    "normal-light",
+    "normal-dark",
+    "narrow",
+    "minimum",
+    "empty",
+    "long-localized-content",
+    "selected-focus-disabled",
+    "transient-surface"
+  ],
+  "design_board": "design-board.svg"
+}

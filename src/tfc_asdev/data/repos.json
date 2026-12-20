@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "repos": [
+    {
+      "id": "vehicle",
+      "name": "Vehicle",
+      "url": "git@github.com:TecnicoFuelCell/autonomous-systems-vehicle.git",
+      "branch": "main",
+      "folder": "autonomous-systems-vehicle",
+      "submodules": true,
+      "workspace": ".",
+      "enabled": true
+    },
+    {
+      "id": "core",
+      "name": "Core",
+      "url": "git@github.com:TecnicoFuelCell/autonomous-systems-core.git",
+      "branch": "main",
+      "folder": "autonomous-systems-core",
+      "submodules": true,
+      "workspace": ".",
+      "enabled": true
+    },
+    {
+      "id": "io",
+      "name": "IO",
+      "url": "git@github.com:TecnicoFuelCell/autonomous-systems-io.git",
+      "branch": "main",
+      "folder": "autonomous-systems-io",
+      "submodules": false,
+      "workspace": ".",
+      "enabled": true
+    },
+    {
+      "id": "simulation",
+      "name": "Simulation",
+      "url": "git@github.com:TecnicoFuelCell/autonomous-systems-simulation.git",
+      "branch": "main",
+      "folder": "autonomous-systems-simulation",
+      "submodules": true,
+      "workspace": "ros2_ws",
+      "enabled": true
+    },
+    {
+      "id": "docker",
+      "name": "Docker",
+      "url": "git@github.com:TecnicoFuelCell/autonomous-systems-docker.git",
+      "branch": { "jetson": "jetson", "desktop": "desktop" },
+      "folder": "autonomous-systems-docker",
+      "submodules": false,
+      "workspace": ".",
+      "enabled": true,
+      "role": "docker",
+      "compose_service": "tfc-autonomous"
+    }
+  ]
+}

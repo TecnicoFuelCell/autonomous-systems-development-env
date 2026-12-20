@@ -1,0 +1,576 @@
+"""Management area after setup: Dashboard, Workspace, Docker, Shortcuts, Activity, Settings."""
+
+from __future__ import annotations
+
+import json
+import socket
+
+import fluentqt
+from fluentqt import FontRole
+from PySide6.QtCore import QUrl, Qt, Signal
+from PySide6.QtGui import QAction, QDesktopServices
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QMenu, QStackedWidget, QVBoxLayout, QWidget
+
+from tfc_asdev import __version__, activity, compose, config as cfg
+from tfc_asdev.gui import theme, widgets as w
+from tfc_asdev.gui.model import SetupModel
+from tfc_asdev.gui.pages.forms import DockerForm, ListCard, ShortcutsForm, WorkspaceForm
+from tfc_asdev.gui.pages.review import ReviewApplyView
+from tfc_asdev.gui.terminal import open_terminal
+from tfc_asdev.gui.workers import run_async
+from tfc_asdev.modules import docker as docker_mod
+from tfc_asdev.plan import Op
+
+NAV = [
+    ("dashboard", "dashboard", "Dashboard", None),
+    ("workspace", "workspace", "Workspace", ("layout", "repos")),
+    ("docker", "docker", "Docker", ("container", "image", "platform")),
+    ("shortcuts", "shortcuts", "Shortcuts", ("shell", "desktop")),
+    ("activity", "activity", "Activity", None),
+]
+NAV_FOOTER = [("settings", "settings", "Settings", None)]
+
+
+# --------------------------------------------------------------------------
+# Navigation list (same rail as the wizard stepper, after setup)
+# --------------------------------------------------------------------------
+
+class NavItem(QWidget):
+    clicked = Signal(str)
+
+    def __init__(self, key: str, icon: str, text: str, parent=None):
+        super().__init__(parent)
+        self.key = key
+        self.selected = False
+        self.hover = False
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAccessibleName(text)
+        self.badges = w.hbox(spacing=0)
+        self.setLayout(w.hbox(w.Icon(icon, 20), 8, w.label(text), "stretch", self.badges,
+                              spacing=4, margins=(12, 8, 12, 8)))
+        theme.bus().changed.connect(self.update)
+
+    def set_selected(self, on: bool) -> None:
+        self.selected = on
+        self.update()
+
+    def set_errors(self, count: int) -> None:
+        w.clear_layout(self.badges)
+        if count:
+            self.badges.addWidget(w.CountChip("failed", count))
+
+    def enterEvent(self, e):
+        self.hover = True
+        self.update()
+
+    def leaveEvent(self, e):
+        self.hover = False
+        self.update()
+
+    def mousePressEvent(self, e):
+        self.clicked.emit(self.key)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.clicked.emit(self.key)
+        else:
+            super().keyPressEvent(e)
+
+    def paintEvent(self, e):
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QPainter
+        c = theme.colors()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        if self.selected or self.hover:
+            p.setPen(Qt.NoPen)
+            p.setBrush(c["subtleSecondary"] if self.selected else c["subtleTertiary"])
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(0, 1, 0, -1), 4, 4)
+        if self.selected:
+            p.setBrush(c["accentDefault"])
+            h = self.height() * 0.45
+            p.drawRoundedRect(QRectF(0, (self.height() - h) / 2, 3, h), 1.5, 1.5)
+        if self.hasFocus():
+            p.setPen(c["strokeFocusOuter"])
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 4, 4)
+
+
+class NavList(QWidget):
+    selected = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedWidth(232)
+        self.items: dict[str, NavItem] = {}
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 16, 12, 16)
+        lay.setSpacing(2)
+        for key, icon, text, _ in NAV:
+            lay.addWidget(self._add(key, icon, text))
+        lay.addStretch(1)
+        for key, icon, text, _ in NAV_FOOTER:
+            lay.addWidget(self._add(key, icon, text))
+
+    def _add(self, key, icon, text) -> NavItem:
+        item = NavItem(key, icon, text)
+        item.clicked.connect(self.select)
+        self.items[key] = item
+        return item
+
+    def select(self, key: str) -> None:
+        for k, item in self.items.items():
+            item.set_selected(k == key)
+        self.selected.emit(key)
+
+
+# --------------------------------------------------------------------------
+# Dashboard
+# --------------------------------------------------------------------------
+
+class Dashboard(w.Page):
+    rebuild_requested = Signal()
+    open_activity = Signal()
+
+    def __init__(self, model: SetupModel, parent=None):
+        super().__init__("Dashboard", parent)
+        self.model = model
+        self.banner = QVBoxLayout()
+        self.add(self.banner)
+
+        card = fluentqt.Card()
+        self.status_icon = w.StatusIcon("waiting", 20)
+        self.status_text = w.label("Checking…", FontRole.Body, w.SECONDARY)
+        self.name = w.label("", FontRole.BodyStrong)
+        self.image = w.label("", FontRole.Caption, w.SECONDARY)
+        self.start_stop = w.button("Start", "start", on_click=self._start_stop)
+        self.enter = w.button("Enter", "enter", w.ACCENT, on_click=lambda: self._enter(None))
+        self.open_in = fluentqt.DropDownButton()
+        self.open_in.setText("Open in")
+        self.open_menu = QMenu(self.open_in)
+        self.open_in.setMenu(self.open_menu)
+        rebuild = w.button("Rebuild image", "retry", w.SUBTLE, on_click=self.rebuild_requested.emit)
+        card.setLayout(w.vbox(
+            w.hbox(w.Icon("docker", 24), 4, w.vbox(self.name, self.image, spacing=0), "stretch",
+                   self.status_icon, self.status_text, spacing=8),
+            w.hbox(self.enter, self.open_in, self.start_stop, "stretch", rebuild, spacing=8),
+            spacing=14, margins=(16, 14, 16, 14)))
+        self.add(card)
+
+        self.add(w.section_header("Repositories"))
+        self.repo_card = ListCard()
+        self.add(self.repo_card)
+        self.add(w.section_header("Recent activity",
+                                  w.button("All activity", "activity", w.SUBTLE, on_click=self.open_activity.emit)))
+        self.activity_card = ListCard()
+        self.add(self.activity_card)
+        self.finish()
+        self.container_status: str | None = None
+
+    def refresh(self) -> None:
+        m = self.model
+        r = m.resolved
+        self.name.setText(r.container_name)
+        self.image.setText(r.image)
+        self.open_menu.clear()
+        for repo in r.enabled_repos:
+            action = QAction(repo.id, self.open_menu)
+            action.triggered.connect(lambda _=False, rid=repo.id: self._enter(rid))
+            self.open_menu.addAction(action)
+        ctx = m.context()
+
+        def probe():
+            status = docker_mod.container_status(ctx)
+            repos = []
+            for repo in r.enabled_repos:
+                path = r.repo_path(repo)
+                if not (path / ".git").exists():
+                    repos.append((repo.id, None, False))
+                    continue
+                res = ctx.runner.run(["git", "-C", str(path), "rev-parse", "--abbrev-ref", "HEAD"], timeout=10)
+                dirty = ctx.runner.run(["git", "-C", str(path), "status", "--porcelain"], timeout=10)
+                repos.append((repo.id, res.stdout.strip() if res.ok else "?", bool(dirty.ok and dirty.stdout.strip())))
+            return status, repos
+
+        run_async(probe, self._show)
+        w.clear_layout(self.activity_card.rows)
+        runs = activity.list_runs(m.paths, limit=3)
+        if not runs:
+            self.activity_card.add_row(w.widget_of(w.hbox(w.label("No activity yet", FontRole.Body, w.TERTIARY),
+                                                          margins=(16, 10, 16, 10))))
+        for run in runs:
+            self.activity_card.add_row(activity_row(run))
+
+    def _show(self, result) -> None:
+        status, repos = result
+        self.container_status = status
+        if status == "running":
+            self.status_icon.set_status("done")
+            self.status_text.setText("Running")
+            self.start_stop.setText("Stop")
+            self.start_stop.setIconGlyph(w.glyph("stop"), 16)
+        else:
+            self.status_icon.set_status("waiting" if status else "failed")
+            self.status_text.setText(status.capitalize() if status else "Not created")
+            self.start_stop.setText("Start")
+            self.start_stop.setIconGlyph(w.glyph("start"), 16)
+        w.clear_layout(self.repo_card.rows)
+        for rid, branch, dirty in repos:
+            caption = "not cloned" if branch is None else branch
+            row = w.ElidedRow("done" if branch else "waiting", rid)
+            row.layout().setContentsMargins(16, 8, 16, 8)
+            row.trailing.addWidget(w.label(caption, FontRole.Caption, w.SECONDARY))
+            if dirty:
+                row.trailing.addWidget(w.label("· uncommitted changes", FontRole.Caption, w.SECONDARY))
+            self.repo_card.add_row(row)
+
+    def _message(self, spec: tuple | None) -> None:
+        w.clear_layout(self.banner)
+        if spec:
+            self.banner.addWidget(w.info_bar(*spec))
+
+    def _start_stop(self) -> None:
+        m = self.model
+        ctx = m.context()
+        if not m.paths.compose_override.exists():
+            self._message((w.SEV_ERROR, "Container settings not written yet", "Apply your settings first."))
+            return
+        args = ("stop",) if self.container_status == "running" else ("up", "-d", "--no-build")
+        self.start_stop.setEnabled(False)
+        self.status_icon.set_status("running")
+
+        def work():
+            lines: list[str] = []
+            code = ctx.runner.stream(compose.compose_cmd(ctx.resolved, ctx.paths, *args), lines.append)
+            return code, lines
+
+        def done(result):
+            code, lines = result
+            self.start_stop.setEnabled(True)
+            if code != 0:
+                err = m.errors_catalog.describe(f"docker compose {args[0]}", "\n".join(lines))
+                self._message((w.SEV_ERROR, err.title, err.fix))
+            else:
+                self._message(None)
+            self.refresh()
+
+        run_async(work, done)
+
+    def _enter(self, target: str | None) -> None:
+        cmd = self.model.tfc_command + ["enter"] + ([target] if target else [])
+        problem = open_terminal(cmd, self.model.get("desktop.terminal", "auto"))
+        if problem:
+            self._message((w.SEV_INFO, "Open a terminal", problem))
+
+
+def activity_row(run: activity.Run) -> QWidget:
+    counts = ", ".join(f"{v} {k}" for k, v in run.counts.items())
+    row = w.ElidedRow(run.status, "Applied changes" if run.kind == "apply" else run.kind.capitalize(), counts)
+    row.layout().setContentsMargins(16, 8, 16, 8)
+    row.trailing.addWidget(w.label(run.started.strftime("%d %b %H:%M"), FontRole.Caption, w.SECONDARY))
+    return row
+
+
+# --------------------------------------------------------------------------
+# Activity
+# --------------------------------------------------------------------------
+
+class ActivityPage(QWidget):
+    def __init__(self, model: SetupModel, parent=None):
+        super().__init__(parent)
+        self.model = model
+        self.stack = QStackedWidget()
+        self.list_page = w.Page("Activity")
+        self.list_card = ListCard()
+        self.list_page.add(self.list_card)
+        self.list_page.finish()
+        self.detail = QWidget()
+        self.detail_title = w.label("", FontRole.Subtitle)
+        self.detail_log = w.LogView()
+        log_card = fluentqt.Card()
+        log_card.setLayout(w.vbox(self.detail_log, margins=(1, 1, 1, 1)))
+        self.detail.setLayout(w.vbox(
+            w.hbox(w.icon_button("back", "Back to Activity", lambda: self.stack.setCurrentWidget(self.list_page)),
+                   self.detail_title, "stretch", spacing=8),
+            log_card, spacing=12, margins=(32, 20, 32, 20)))
+        self.stack.addWidget(self.list_page)
+        self.stack.addWidget(self.detail)
+        QVBoxLayout(self).addWidget(self.stack)
+        self.layout().setContentsMargins(0, 0, 0, 0)
+
+    def refresh(self) -> None:
+        self.stack.setCurrentWidget(self.list_page)
+        self.list_card.clear()
+        runs = activity.list_runs(self.model.paths)
+        if not runs:
+            self.list_card.add_row(w.widget_of(w.hbox(w.label("No activity yet", FontRole.Body, w.TERTIARY),
+                                                      margins=(16, 10, 16, 10))))
+        for run in runs:
+            row = activity_row(run)
+            row.setCursor(Qt.PointingHandCursor)
+            row.mousePressEvent = lambda e, r=run: self._open(r)
+            self.list_card.add_row(row)
+
+    def _open(self, run: activity.Run) -> None:
+        self.detail_title.setText(f"Applied changes · {run.started:%d %b %Y %H:%M}")
+        self.detail_log.set_lines(run.output())
+        self.stack.setCurrentWidget(self.detail)
+
+
+# --------------------------------------------------------------------------
+# Settings
+# --------------------------------------------------------------------------
+
+THEMES = [("system", "Use system setting"), ("light", "Light"), ("dark", "Dark")]
+
+
+class SettingsPage(w.Page):
+    rerun_setup = Signal()
+    imported = Signal()
+
+    def __init__(self, model: SetupModel, parent=None):
+        super().__init__("Settings", parent)
+        self.model = model
+        self.banner = QVBoxLayout()
+        self.add(self.banner)
+        self.add(w.section_header("Appearance"))
+        self.theme_box = fluentqt.ComboBox()
+        self.theme_box.setMinimumWidth(200)
+        for key, text in THEMES:
+            self.theme_box.addItem(text, key)
+        self.theme_box.currentIndexChanged.connect(self._theme_changed)
+        self.add(w.SettingRow("theme_dark", "Theme", self.theme_box))
+        self.size = fluentqt.Slider(Qt.Horizontal)
+        self.size.setRange(0, len(theme.TEXT_SCALES) - 1)
+        self.size.setPageStep(1)
+        self.size.setMinimumWidth(200)
+        self.size_label = w.label("", FontRole.Caption, w.SECONDARY)
+        self.size.valueChanged.connect(self._size_changed)
+        row = w.SettingRow("text_size", "Text size")
+        row.add_control(self.size_label)
+        row.add_control(self.size)
+        self.add(row)
+
+        self.add(w.section_header("Setup"))
+        self.add(w.SettingRow("start", "Run the setup wizard again",
+                              w.button("Open wizard", on_click=self.rerun_setup.emit)))
+        self.add(w.SettingRow("import", "Import settings", w.button("Import", on_click=self._import)))
+        self.add(w.SettingRow("export", "Export settings", w.button("Export", on_click=self._export)))
+        self.add(w.SettingRow("reset", "Reset everything to recommended",
+                              w.button("Reset", on_click=self._confirm_reset)))
+        self.add(w.SettingRow("browse", "Settings folder",
+                              w.button("Open folder", "open", on_click=lambda: QDesktopServices.openUrl(
+                                  QUrl.fromLocalFile(str(model.paths.config_dir))))))
+        self.add(w.section_header("About"))
+        self.add(w.SettingRow("info", f"tfc-asdev {__version__}"))
+        self.finish()
+        self.sync()
+
+    def sync(self) -> None:
+        current = self.model.get("ui.theme", "system")
+        self.theme_box.blockSignals(True)
+        self.theme_box.setCurrentIndex(next((i for i, (k, _) in enumerate(THEMES) if k == current), 0))
+        self.theme_box.blockSignals(False)
+        scale = self.model.get("ui.text_scale", 1.0)
+        idx = next((i for i, (s, _) in enumerate(theme.TEXT_SCALES) if abs(s - scale) < 1e-6), 1)
+        self.size.blockSignals(True)
+        self.size.setValue(idx)
+        self.size.blockSignals(False)
+        self.size_label.setText(f"{theme.scale_label(scale)} · {round(scale * 100)}%")
+
+    def _theme_changed(self, index: int) -> None:
+        key = self.theme_box.itemData(index)
+        self.model.set_ui("theme", key)
+        theme.apply(key, self.model.get("ui.text_scale", 1.0))
+
+    def _size_changed(self, index: int) -> None:
+        scale = theme.TEXT_SCALES[index][0]
+        self.model.set_ui("text_scale", scale)
+        theme.apply(self.model.get("ui.theme", "system"), scale)
+        self.sync()
+
+    def _message(self, spec: tuple | None) -> None:
+        w.clear_layout(self.banner)
+        if spec:
+            self.banner.addWidget(w.info_bar(*spec))
+
+    def _import(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Import settings", str(self.model.paths.home),
+                                              "tfc-asdev settings (*.tfc.json *.json)")
+        if not path:
+            return
+        try:
+            data = json.loads(open(path, encoding="utf-8").read())
+        except (OSError, ValueError) as exc:
+            self._message((w.SEV_ERROR, "Could not read the file", str(exc)))
+            return
+        overrides, issues = cfg.import_config(data)
+        if issues:
+            self._message((w.SEV_ERROR, "Not imported", issues[0].message))
+            return
+        overrides["ui"] = self.model.overrides.get("ui", {})
+        self.model.replace({k: v for k, v in overrides.items() if v != {}})
+        self._message((w.SEV_SUCCESS, "Settings imported", "Review & apply to make the changes."))
+        self.imported.emit()
+
+    def _export(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, "Export settings", str(self.model.paths.home / "my-settings.tfc.json"),
+                                              "tfc-asdev settings (*.tfc.json)")
+        if not path:
+            return
+        data = cfg.export_config(self.model.saved, self.model.paths.home, platform=self.model.platform.platform,
+                                 hostname=socket.gethostname())
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(json.dumps(data, indent=2) + "\n")
+        self._message((w.SEV_SUCCESS, "Settings exported", path))
+
+    def _confirm_reset(self) -> None:
+        dialog = fluentqt.ContentDialog(self.window())
+        dialog.setTitle("Reset everything to recommended?")
+        dialog.setContent(w.label("Your changes are discarded. Nothing changes on this computer until you apply.",
+                                  wrap=True))
+        dialog.setPrimaryButtonText("Reset")
+        dialog.setCloseButtonText("Cancel")
+        dialog.primaryButtonClicked.connect(
+            lambda: self.model.replace({"ui": self.model.overrides.get("ui", {})} if self.model.overrides.get("ui") else {}))
+        dialog.open()
+
+
+# --------------------------------------------------------------------------
+# Management page
+# --------------------------------------------------------------------------
+
+class ManagePage(QWidget):
+    rerun_setup = Signal()
+
+    def __init__(self, model: SetupModel, parent=None):
+        super().__init__(parent)
+        self.model = model
+        self.nav = NavList()
+        self.stack = QStackedWidget()
+        self.pages: dict[str, QWidget] = {}
+
+        self.dashboard = Dashboard(model)
+        self.dashboard.rebuild_requested.connect(self._rebuild)
+        self.dashboard.open_activity.connect(lambda: self.nav.select("activity"))
+        self.pages["dashboard"] = self.dashboard
+        for key, title, form_cls in (("workspace", "Workspace", WorkspaceForm), ("docker", "Docker", DockerForm),
+                                     ("shortcuts", "Shortcuts", ShortcutsForm)):
+            page = w.Page(title)
+            page.add(form_cls(model))
+            if key == "docker":
+                page.add(w.SettingRow("retry", "Image " + model.resolved.image,
+                                      w.button("Rebuild image", "retry", on_click=self._rebuild)))
+            page.finish()
+            self.pages[key] = page
+        self.activity = ActivityPage(model)
+        self.pages["activity"] = self.activity
+        self.settings = SettingsPage(model)
+        self.settings.rerun_setup.connect(self.rerun_setup.emit)
+        self.pages["settings"] = self.settings
+        for page in self.pages.values():
+            self.stack.addWidget(page)
+
+        # Review & apply for pending changes (and Rebuild image).
+        self.review = ReviewApplyView(model)
+        self.review.actions_changed.connect(self._update_review_footer)
+        self.review_back = w.button("Back", on_click=self._leave_review)
+        self.review_primary = w.button("Apply", style=w.ACCENT, on_click=self._review_primary)
+        review_footer = w.widget_of(w.hbox("stretch", self.review_back, self.review_primary,
+                                           spacing=8, margins=(24, 12, 24, 16)))
+        self.review_page = QWidget()
+        self.review_page.setLayout(w.vbox(self.review, fluentqt.Divider(Qt.Horizontal), review_footer, spacing=0))
+        self.stack.addWidget(self.review_page)
+
+        self.pending_box = QWidget()
+        self.pending_box.setMaximumWidth(w.PAGE_MAX_WIDTH)
+        self.pending_holder = QVBoxLayout(self.pending_box)
+        self.pending_holder.setContentsMargins(40, 16, 40, 0)
+        col = QVBoxLayout()
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(0)
+        col.addWidget(self.pending_box)
+        col.addWidget(self.stack, 1)
+        root = QHBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(self.nav)
+        root.addWidget(fluentqt.Divider(Qt.Vertical))
+        root.addLayout(col, 1)
+
+        self.nav.selected.connect(self._show)
+        model.changed.connect(self._update_pending)
+        self.current = "dashboard"
+        self.nav.select("dashboard")
+        self._update_pending()
+
+    def _show(self, key: str) -> None:
+        self.current = key
+        self.stack.setCurrentWidget(self.pages[key])
+        if key == "dashboard":
+            self.dashboard.refresh()
+        elif key == "activity":
+            self.activity.refresh()
+        elif key == "settings":
+            self.settings.sync()
+        self._update_pending()
+
+    def _update_pending(self) -> None:
+        w.clear_layout(self.pending_holder)
+        self.pending_box.setVisible(False)
+        for key, _, _, prefixes in NAV:
+            if prefixes:
+                count = sum(1 for i in self.model.errors() if i.path.split(".")[0].split("[")[0] in prefixes)
+                self.nav.items[key].set_errors(count)
+        if self.stack.currentWidget() is self.review_page:
+            return
+        pending = self.model.pending_keys()
+        if not pending:
+            return
+        has_errors = bool(self.model.errors())
+        actions = w.widget_of(w.hbox(
+            w.button("Discard", on_click=self.model.discard),
+            w.button("Review & apply", style=w.ACCENT, enabled=not has_errors, on_click=self._open_review),
+            spacing=8))
+        n = len(pending)
+        bar = w.info_bar(w.SEV_ERROR if has_errors else w.SEV_INFO,
+                         f"{n} pending change{'s' if n != 1 else ''}",
+                         "Fix the errors first." if has_errors else "Nothing changes on this computer until you apply.",
+                         actions)
+        self.pending_holder.addWidget(bar)
+        self.pending_box.setVisible(True)
+
+    def _open_review(self, ops: list[Op] | None = None) -> None:
+        self.stack.setCurrentWidget(self.review_page)
+        w.clear_layout(self.pending_holder)
+        self.pending_box.setVisible(False)
+        if ops is None:
+            self.review.plan()
+        else:
+            self.review._planned(ops)
+            self.review.apply()
+
+    def _rebuild(self) -> None:
+        r = self.model.resolved
+        op = Op(docker_mod.BUILD_ID, "Docker", "Build image", r.image, "create", docker_mod.build_action)
+        self._open_review([op])
+
+    def _review_primary(self) -> None:
+        state = self.review.state
+        if state == "ready":
+            self.model.save()
+            self.review.apply()
+        elif state == "failed":
+            self.review.retry()
+        else:
+            self._leave_review()
+
+    def _leave_review(self) -> None:
+        self.nav.select(self.current if self.current in self.pages else "dashboard")
+
+    def _update_review_footer(self) -> None:
+        state = self.review.state
+        self.review_primary.setText({"failed": "Retry", "done": "Done", "empty": "Done"}.get(state, "Apply"))
+        self.review_primary.setEnabled(self.review.primary_enabled)
+        self.review_back.setEnabled(not self.review.busy)
