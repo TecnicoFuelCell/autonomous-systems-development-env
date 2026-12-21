@@ -82,7 +82,7 @@ def x11_args(runner: Runner, container: str, env: dict[str, str], uid: int, pid:
 
 def ensure_running(runner: Runner, container: str) -> list[str]:
     """Start a stopped container; raise with a clear message otherwise."""
-    res = runner.run(["docker", "inspect", "-f", "{{.State.Status}}", container], timeout=30)
+    res = runner.run(["docker", "inspect", "--type", "container", "-f", "{{.State.Status}}", container], timeout=30)
     if not res.ok:
         if "permission denied" in res.output.lower():
             raise TaskError(FriendlyError("Docker permission", "Your user is not in the docker group. "

@@ -78,6 +78,10 @@ class MainWindow(fluentqt.Window):
 
         self.stack = QStackedWidget()
         self.setContentWidget(self.stack)
+        # FluentQt's Linux frame sets a resize cursor on the whole window from its edge
+        # zones and can miss the leave event; explicit cursors keep it out of the content.
+        for widget in (tb, title, self.stack):
+            widget.setCursor(Qt.ArrowCursor)
         self.flyout = TextSizeFlyout(self, self.stack)
         self.start_page: StartPage | None = None
         self.wizard: WizardPage | None = None

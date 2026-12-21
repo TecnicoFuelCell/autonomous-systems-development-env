@@ -26,6 +26,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[gui]"
 .venv/bin/tfc-asdev                    # the app
 .venv/bin/tfc-asdev --demo             # simulated machine in a throwaway home folder
 .venv/bin/tfc-asdev --demo --demo-fail build   # also: clone, ssh, docker
+.venv/bin/tfc-asdev --demo --demo-existing     # vehicle and core already cloned
 ```
 
 Demo mode runs anywhere (also Windows/macOS) and never touches your real

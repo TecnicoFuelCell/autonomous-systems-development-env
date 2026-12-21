@@ -113,6 +113,41 @@ class Icon(fluentqt.FontIcon):
             self.setColor(theme.color(self._token))
 
 
+class HoverRow(QWidget):
+    """List row with a faint hover highlight; its details appear in a Fluent tooltip on hover."""
+
+    def __init__(self, details: str = "", parent=None):
+        super().__init__(parent)
+        self._hover = False
+        self._tip = None
+        self.setAttribute(Qt.WA_Hover, True)
+        theme.bus().changed.connect(self.update)
+        if details:
+            self.set_details(details)
+
+    def set_details(self, text: str) -> None:
+        self._tip = fluentqt.ToolTip.attach(self, text)
+        self.setAccessibleDescription(text)
+
+    def enterEvent(self, event):
+        self._hover = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self._hover = False
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, event):
+        if self._hover:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            p.setBrush(theme.color("subtleTertiary"))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(4, 1, -4, -1), 4, 4)
+
+
 class StatusIcon(QWidget):
     """Status slot: done / warning / failed / blocked / waiting / info, or a ring while running."""
 

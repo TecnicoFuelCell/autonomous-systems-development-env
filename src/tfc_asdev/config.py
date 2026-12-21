@@ -104,10 +104,16 @@ def load_defaults() -> dict[str, Any]:
 
 
 def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    """Dicts merge recursively; every other value (lists included) is replaced."""
+    """Dicts merge recursively; every other value (lists included) is replaced.
+
+    A None value in the override removes the key (e.g. a recommended folder the
+    user does not want).
+    """
     out = copy.deepcopy(base)
     for key, value in override.items():
-        if isinstance(value, dict) and isinstance(out.get(key), dict):
+        if value is None:
+            out.pop(key, None)
+        elif isinstance(value, dict) and isinstance(out.get(key), dict):
             out[key] = deep_merge(out[key], value)
         else:
             out[key] = copy.deepcopy(value)
@@ -115,7 +121,7 @@ def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]
 
 
 def diff(effective: dict[str, Any], defaults: dict[str, Any]) -> dict[str, Any]:
-    """The smallest override that turns defaults into effective."""
+    """The smallest override that turns defaults into effective (None marks a removed key)."""
     out: dict[str, Any] = {}
     for key, value in effective.items():
         if key not in defaults:
@@ -126,6 +132,9 @@ def diff(effective: dict[str, Any], defaults: dict[str, Any]) -> dict[str, Any]:
                 out[key] = sub
         elif value != defaults[key]:
             out[key] = copy.deepcopy(value)
+    for key in defaults:
+        if key not in effective and key != "version":
+            out[key] = None
     return out
 
 
@@ -312,7 +321,10 @@ def resolve(effective: dict[str, Any], home: Path, detected_platform: str | None
         host_raw = m.get("host", "")
         host = resolve_value(host_raw, layout, home) if isinstance(host_raw, str) else None
         if host is None:
-            issues.append(Issue(f"container.mounts[{i}].host", f"Unknown folder in {host_raw!r}"))
+            ref = REF_RE.search(str(host_raw))
+            name = ref.group(1) if ref else host_raw
+            issues.append(Issue(f"container.mounts[{i}].host",
+                                f"The folder {name} no longer exists. Choose another folder or remove this row."))
             continue
         mounts.append(Mount(Path(host), str(m.get("container", "")), bool(m.get("read_only", False))))
 
@@ -330,6 +342,84 @@ def resolve(effective: dict[str, Any], home: Path, detected_platform: str | None
         desktop=dict(effective.get("desktop", {})),
     )
     return resolved, issues
+
+
+# --------------------------------------------------------------------------
+# Folder tree (layout entries written as ${parent}/name)
+# --------------------------------------------------------------------------
+
+FOLDER_INFO = {
+    "root": "Everything tfc-asdev creates goes inside this folder.",
+    "code": "Repositories are cloned here. Required.",
+    "data": "Data shared with the container: logs, rosbags and more.",
+    "logs": "Logs from pipeline_with_logs and car_with_logs.",
+    "rosbags": "Recorded rosbags.",
+    "models": "Model weights (YOLO, depth models, ...).",
+}
+REQUIRED_FOLDERS = ("root", "code")
+CHILD_RE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}/(.+)$")
+
+
+@dataclass
+class FolderNode:
+    key: str
+    parent: str | None
+    name: str
+    depth: int
+
+
+def folder_tree(layout: dict[str, Any]) -> list[FolderNode]:
+    """Layout as a tree in display order (parents before children)."""
+    parents: dict[str, str | None] = {}
+    names: dict[str, str] = {}
+    for key, value in layout.items():
+        m = CHILD_RE.match(str(value))
+        if m and m.group(1) in layout and m.group(1) != key:
+            parents[key], names[key] = m.group(1), m.group(2)
+        else:
+            parents[key], names[key] = None, str(value)
+    children: dict[str | None, list[str]] = {}
+    for key in layout:
+        children.setdefault(parents[key], []).append(key)
+    out: list[FolderNode] = []
+    seen: set[str] = set()
+
+    def walk(parent: str | None, depth: int) -> None:
+        for key in children.get(parent, []):
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(FolderNode(key, parent, names[key], depth))
+            walk(key, depth + 1)
+
+    walk(None, 0)
+    for key in layout:  # anything left in a reference loop
+        if key not in seen:
+            out.append(FolderNode(key, None, names[key], 0))
+    return out
+
+
+def descendants(layout: dict[str, Any], key: str) -> list[str]:
+    nodes = folder_tree(layout)
+    found = {key}
+    changed = True
+    while changed:
+        changed = False
+        for n in nodes:
+            if n.parent in found and n.key not in found:
+                found.add(n.key)
+                changed = True
+    return [n.key for n in nodes if n.key in found]
+
+
+def new_folder_key(layout: dict[str, Any], name: str) -> str:
+    base = re.sub(r"[^A-Za-z0-9_]", "_", name.strip()).strip("_").lower() or "folder"
+    if base[0].isdigit():
+        base = "f_" + base
+    key, n = base, 2
+    while key in layout:
+        key, n = f"{base}_{n}", n + 1
+    return key
 
 
 # --------------------------------------------------------------------------

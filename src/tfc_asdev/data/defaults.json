@@ -10,8 +10,7 @@
     "code": "${root}/repositories",
     "data": "${root}/data",
     "logs": "${data}/logs",
-    "rosbags": "${data}/rosbags",
-    "models": "${data}/models"
+    "rosbags": "${data}/rosbags"
   },
   "repos": {},
   "image": {
@@ -24,8 +23,7 @@
     "mounts": [
       { "host": "${code}", "container": "/workspace", "read_only": false },
       { "host": "${logs}", "container": "/data/logs", "read_only": false },
-      { "host": "${rosbags}", "container": "/data/rosbags", "read_only": false },
-      { "host": "${models}", "container": "/data/models", "read_only": false }
+      { "host": "${rosbags}", "container": "/data/rosbags", "read_only": false }
     ],
     "default_enter": "vehicle"
   },

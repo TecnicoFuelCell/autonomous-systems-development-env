@@ -72,6 +72,16 @@ class SetupModel(QObject):
         self.errors_catalog = ErrorCatalog.load()
         self.tfc_command = tfc_command or [sys.executable, "-m", "tfc_asdev"]
         self.load_error: str | None = None
+        self.branch_cache: dict[str, list[str]] = {}
+        self.tree_cache: dict[tuple[str, str], object] = {}
+        self.found_clones: dict = {}      # repo id -> clones.Found
+        self.clone_conflicts: dict = {}   # repo id -> clones.Conflict
+        self.adopted: list[str] = []      # repos switched to an existing clone's folder
+        self._scanned_dir = None
+        self._scan_timer = QTimer(self)
+        self._scan_timer.setSingleShot(True)
+        self._scan_timer.setInterval(300)
+        self._scan_timer.timeout.connect(self.rescan_clones)
         try:
             saved = cfg.load_overrides(paths)
         except cfg.ConfigError as exc:
@@ -92,12 +102,40 @@ class SetupModel(QObject):
         self._draft_timer.setInterval(400)
         self._draft_timer.timeout.connect(self.save_draft)
         self._recompute()
+        self._scan_timer.start()
 
     # ---------------------------------------------------------------- values
     def _recompute(self) -> None:
         self.effective = cfg.effective_config(self.overrides)
         self.resolved, issues = cfg.resolve(self.effective, self.paths.home, self.platform.platform)
         self.issues = cfg.validate(self.resolved, issues)
+        if hasattr(self, "_scan_timer") and self.resolved.code_dir != self._scanned_dir:
+            self._scan_timer.start()
+
+    # ---------------------------------------------------------------- existing clones
+    def rescan_clones(self) -> None:
+        """Look for repositories already cloned in the repositories folder (background)."""
+        from tfc_asdev import clones
+        from tfc_asdev.gui.workers import run_async
+
+        code_dir = self.resolved.code_dir
+        self._scanned_dir = code_dir
+        repos = list(self.resolved.repos)
+        run_async(lambda: (code_dir, clones.scan(self.runner, code_dir, repos)), self._clones_scanned)
+
+    def _clones_scanned(self, result) -> None:
+        code_dir, (found, conflicts) = result
+        if code_dir != self.resolved.code_dir:
+            return  # the folder changed meanwhile; a new scan is queued
+        self.found_clones, self.clone_conflicts = found, conflicts
+        adopt = {f"repos.{rid}.folder": f.clone.path.name for rid, f in found.items()
+                 if f.folder_differs and not (self.resolved.repo(rid) and self.resolved.repo(rid).extra)}
+        self.adopted = [k.split(".")[1] for k in adopt]
+        if adopt:
+            self.set_many(adopt)
+            for rid in self.adopted:
+                self.found_clones[rid].folder_differs = False
+        self.changed.emit()
 
     def get(self, dotted: str, default=None):
         return _get(self.effective, dotted, default)
@@ -106,7 +144,13 @@ class SetupModel(QObject):
         return cfg.is_customized(self.overrides, dotted)
 
     def set(self, dotted: str, value) -> None:
-        effective = _set(self.effective, dotted, value)
+        self.set_many({dotted: value})
+
+    def set_many(self, values: dict[str, Any]) -> None:
+        """Change several values as one edit (one validation pass, one changed signal)."""
+        effective = self.effective
+        for dotted, value in values.items():
+            effective = _set(effective, dotted, value)
         self._replace(cfg.diff(effective, cfg.load_defaults()))
 
     def reset(self, dotted: str) -> None:

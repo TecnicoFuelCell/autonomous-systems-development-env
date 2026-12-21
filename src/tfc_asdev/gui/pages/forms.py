@@ -6,20 +6,27 @@ changed signal refreshes values that are not being edited and inline errors.
 
 from __future__ import annotations
 
+import posixpath
+import re
+
 import fluentqt
 from fluentqt import FontRole
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFileDialog, QVBoxLayout, QWidget
 
+from tfc_asdev import config as cfg
 from tfc_asdev.gui import widgets as w
+from tfc_asdev.gui.dialogs import FormDialog, confirm, pick_branch, pick_workspace
 from tfc_asdev.gui.model import SetupModel
 
-FOLDER_NAMES = {"code": "Repositories", "data": "Data", "logs": "Logs", "rosbags": "Rosbags", "models": "Models"}
+NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+REPO_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
 
 def line_edit(text: str = "", width: int | None = None, placeholder: str = "") -> fluentqt.LineEdit:
     e = fluentqt.LineEdit()
     e.setText(text)
+    e.setCursorPosition(0)
     if width:
         e.setMinimumWidth(width)
     if placeholder:
@@ -64,47 +71,95 @@ class Form(QWidget):
 
 
 # --------------------------------------------------------------------------
-# Workspace: folders + repositories
+# Folder helpers
+# --------------------------------------------------------------------------
+
+def folder_paths(layout: dict) -> dict[str, str]:
+    """Folder key -> path relative to the root folder (root itself -> '')."""
+    nodes = {n.key: n for n in cfg.folder_tree(layout)}
+    out: dict[str, str] = {}
+    for key, node in nodes.items():
+        parts, cur = [], node
+        while cur is not None and cur.parent is not None:
+            parts.append(cur.name)
+            cur = nodes.get(cur.parent)
+        out[key] = "/".join(reversed(parts))
+    return out
+
+
+def mounts_by_folder(model: SetupModel) -> dict[str, str]:
+    out = {}
+    for m in model.get("container.mounts", []) or []:
+        match = re.fullmatch(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", str(m.get("host", "")))
+        if match:
+            out[match.group(1)] = m.get("container", "")
+    return out
+
+
+# --------------------------------------------------------------------------
+# Workspace: folder tree + repositories
 # --------------------------------------------------------------------------
 
 class WorkspaceForm(Form):
     def __init__(self, model: SetupModel, parent=None):
         super().__init__(model, parent)
         L = self.layout_
-        L.addLayout(w.section_header("Folders"))
-        self.root_edit = line_edit(width=320)
-        self.root_edit.textEdited.connect(lambda t: model.set("layout.root", t))
-        browse = w.icon_button("browse", "Choose folder", self._browse_root)
-        self.root_row = w.SettingRow("folder", "Root folder", tooltip="Everything is created inside this folder")
-        self.root_row.add_control(self.root_edit)
-        self.root_row.add_control(browse)
-        L.addWidget(self.root_row)
-
+        L.addLayout(w.section_header("Folders", w.button("Add folder", "add", w.SUBTLE,
+                                                          on_click=lambda: self._add_folder(None))))
         self.folder_card = ListCard()
-        self.folder_edits: dict[str, fluentqt.LineEdit] = {}
-        self.folder_errors: dict[str, w.InlineError] = {}
-        self.folder_resets: dict[str, fluentqt.Button] = {}
-        for key, name in FOLDER_NAMES.items():
-            edit = line_edit()
-            edit.textEdited.connect(lambda t, k=key: model.set(f"layout.{k}", t))
-            reset = w.icon_button("reset", "Use the recommended folder", lambda k=key: model.reset(f"layout.{k}"))
-            err = w.InlineError(34)
-            name_label = w.label(name)
-            name_label.setMinimumWidth(110)
-            row = w.widget_of(w.vbox(
-                w.hbox(w.Icon("folder", 20), 6, name_label, edit, reset, spacing=8),
-                err, spacing=2, margins=(16, 8, 12, 8)))
-            self.folder_edits[key], self.folder_errors[key], self.folder_resets[key] = edit, err, reset
-            self.folder_card.add_row(row)
         L.addWidget(self.folder_card)
+        self.folder_error = w.InlineError(0)
+        L.addWidget(self.folder_error)
+        self._folder_sig = None
 
         L.addSpacing(8)
-        L.addLayout(w.section_header("Repositories"))
+        L.addLayout(w.section_header("Repositories", w.button("Add repository", "add", w.SUBTLE,
+                                                               on_click=lambda: self._repo_dialog(None))))
+        self.clone_notice = QVBoxLayout()
+        L.addLayout(self.clone_notice)
         self.repo_card = ListCard()
         L.addWidget(self.repo_card)
-        self._repo_ids: list[str] = []
-        self.repo_widgets: dict[str, tuple] = {}
+        self._repo_sig = None
         self.refresh()
+
+    # ---------------------------------------------------------------- folders
+    def _layout(self) -> dict:
+        return dict(self.model.get("layout", {}) or {})
+
+    def _build_folders(self) -> None:
+        self.folder_card.clear()
+        layout = self._layout()
+        mounts = mounts_by_folder(self.model)
+        resolved = self.model.resolved.layout
+        for node in cfg.folder_tree(layout):
+            self.folder_card.add_row(self._folder_row(node, mounts.get(node.key), resolved.get(node.key)))
+
+    def _folder_row(self, node: cfg.FolderNode, mounted: str | None, path) -> QWidget:
+        is_root = node.key == "root"
+        required = node.key in cfg.REQUIRED_FOLDERS
+        name = self.model.paths.short(path) if (is_root and path) else node.name
+        title = w.label(name, FontRole.BodyStrong if is_root else FontRole.Body)
+        info = cfg.FOLDER_INFO.get(node.key, "")
+        tip = "\n".join(x for x in (info, self.model.paths.short(path) if path else "",
+                                    f"Inside the container: {mounted}" if mounted else "") if x)
+        row = w.HoverRow(tip)
+        lay = w.hbox(node.depth * 28, w.Icon("folder", 20), title, "stretch", spacing=8, margins=(16, 8, 8, 8))
+        if mounted:
+            badge = w.label(mounted, FontRole.Caption, w.SECONDARY)
+            badge.setFont(w.theme.mono_font(12))
+            badge.setToolTip("Path inside the container")
+            lay.addWidget(w.Icon("arrow_right", 16, "textSecondary"))
+            lay.addWidget(badge)
+        if is_root:
+            lay.addWidget(w.icon_button("browse", "Choose the root folder", self._browse_root))
+        lay.addWidget(w.icon_button("add", "Add a folder inside", lambda k=node.key: self._add_folder(k)))
+        if not is_root:
+            lay.addWidget(w.icon_button("edit", "Rename", lambda n=node: self._rename_folder(n)))
+        remove = w.icon_button("delete", "Required" if required else "Remove", lambda n=node: self._remove_folder(n))
+        remove.setEnabled(not required)
+        lay.addWidget(remove)
+        row.setLayout(lay)
+        return row
 
     def _browse_root(self) -> None:
         start = str(self.model.resolved.layout.get("root", self.model.paths.home))
@@ -112,59 +167,292 @@ class WorkspaceForm(Form):
         if path:
             self.model.set("layout.root", self.model.paths.short(path))
 
+    def _add_folder(self, parent_key: str | None) -> None:
+        layout = self._layout()
+        rel = folder_paths(layout)
+        nodes = cfg.folder_tree(layout)
+        parent = fluentqt.ComboBox()
+        for n in nodes:
+            parent.addItem(("    " * n.depth) + (rel[n.key] or "Root folder"), n.key)
+        default_parent = parent_key or ("data" if "data" in layout else "root")
+        parent.setCurrentIndex(max(0, parent.findData(default_parent)))
+        name = line_edit(placeholder="maps")
+        mount = fluentqt.CheckBox("Also available inside the container")
+        mount.setChecked(True)
+        target = line_edit("/data/")
+        target.setFont(w.theme.mono_font(13))
+        edited = {"target": False}
+
+        def name_changed(text: str) -> None:
+            if not edited["target"]:
+                target.setText(f"/data/{text.strip()}")
+            dlg.revalidate()
+
+        def validate() -> str | None:
+            n = name.text().strip()
+            if not n:
+                return "Enter a folder name"
+            if not NAME_RE.match(n):
+                return "Use letters, numbers, ., - or _"
+            p = parent.currentData()
+            if any(x.parent == p and x.name == n for x in nodes):
+                return f"{n} already exists there"
+            if mount.isChecked():
+                t = target.text().strip()
+                if not t.startswith("/"):
+                    return "The container path must start with /"
+                if any(m.get("container") == t for m in self.model.get("container.mounts", []) or []):
+                    return f"{t} is already used in the container"
+            return None
+
+        def accept() -> None:
+            key = cfg.new_folder_key(layout, name.text())
+            new_layout = dict(layout)
+            new_layout[key] = f"${{{parent.currentData()}}}/{name.text().strip()}"
+            values = {"layout": new_layout}
+            if mount.isChecked():
+                mounts = [dict(m) for m in self.model.get("container.mounts", []) or []]
+                mounts.append({"host": f"${{{key}}}", "container": target.text().strip(), "read_only": False})
+                values["container.mounts"] = mounts
+            self.model.set_many(values)
+
+        dlg = FormDialog(self, "Add folder", "Add", accept, validate)
+        dlg.add_field("Inside", parent)
+        dlg.add_field("Name", name)
+        dlg.add(mount)
+        dlg.add(target)
+        name.textEdited.connect(name_changed)
+        target.textEdited.connect(lambda _t: (edited.__setitem__("target", True), dlg.revalidate()))
+        mount.toggled.connect(lambda on: (target.setEnabled(bool(on)), dlg.revalidate()))
+        parent.currentIndexChanged.connect(lambda _i: dlg.revalidate())
+        dlg.open()
+        name.setFocus()
+
+    def _rename_folder(self, node: cfg.FolderNode) -> None:
+        layout = self._layout()
+        nodes = cfg.folder_tree(layout)
+        name = line_edit(node.name)
+
+        def validate() -> str | None:
+            n = name.text().strip()
+            if not NAME_RE.match(n or "-/"):
+                return "Use letters, numbers, ., - or _"
+            if n != node.name and any(x.parent == node.parent and x.name == n for x in nodes):
+                return f"{n} already exists there"
+            return None
+
+        def accept() -> None:
+            new_layout = dict(layout)
+            new_layout[node.key] = f"${{{node.parent}}}/{name.text().strip()}"
+            self.model.set("layout", new_layout)
+
+        dlg = FormDialog(self, "Rename folder", "Rename", accept, validate)
+        dlg.add_field("Name", name)
+        name.textEdited.connect(lambda _t: dlg.revalidate())
+        dlg.open()
+
+    def _remove_folder(self, node: cfg.FolderNode) -> None:
+        layout = self._layout()
+        keys = cfg.descendants(layout, node.key)
+        names = ", ".join(folder_paths(layout)[k] for k in keys)
+        message = (f"{names} will no longer be created or available in the container. "
+                   "Folders that already exist on disk are kept.")
+
+        def remove() -> None:
+            new_layout = {k: v for k, v in layout.items() if k not in keys}
+            refs = {f"${{{k}}}" for k in keys}
+            mounts = [dict(m) for m in self.model.get("container.mounts", []) or [] if m.get("host") not in refs]
+            self.model.set_many({"layout": new_layout, "container.mounts": mounts})
+
+        confirm(self, f"Remove {node.name}?", message, "Remove", remove)
+
+    # ---------------------------------------------------------------- repositories
     def _build_repos(self) -> None:
         self.repo_card.clear()
-        self.repo_widgets.clear()
-        for repo in self.model.resolved.repos:
+        m = self.model
+        w.clear_layout(self.clone_notice)
+        found = {rid: f for rid, f in m.found_clones.items() if m.resolved.repo(rid) and m.resolved.repo(rid).enabled}
+        if found:
+            n = len(found)
+            bar = w.info_bar(w.SEV_INFO, f"{n} already cloned", "Used as they are, nothing is cloned again.")
+            bar.setToolTip(f"Found in {m.paths.short(m.resolved.code_dir)}"
+                           + (". Folder names were updated to match." if m.adopted else ""))
+            self.clone_notice.addWidget(bar)
+        for repo in m.resolved.repos:
             toggle = fluentqt.ToggleSwitch(isOn=repo.enabled, onContent="", offContent="")
-            toggle.toggled.connect(lambda on, r=repo.id: self._set_repo(r, "enabled", bool(on)))
+            toggle.toggled.connect(lambda on, r=repo.id: self._set_repo(r, {"enabled": bool(on)}))
             name = w.label(repo.id)
-            tip = f"{repo.folder}\n{repo.url}"
+            clone = m.found_clones.get(repo.id)
+            lines = [f"Folder: {repo.folder}", f"URL: {repo.url}",
+                     f"tfc enter {repo.id} opens: {'the repository' if repo.workspace == '.' else repo.workspace}"]
             if repo.id in ("core", "io"):
-                tip += "\nSeparate copy: vehicle and simulation also contain it as a submodule."
-            name.setToolTip(tip)
-            branch = line_edit(width=180, placeholder="branch")
-            branch.setToolTip("Branch to clone")
-            branch.textEdited.connect(lambda t, r=repo.id: self._set_repo(r, "branch", t))
+                lines.append("Separate copy: vehicle and simulation also contain it as a submodule.")
+            if clone and repo.enabled:
+                lines.append(f"Already cloned in {m.paths.short(clone.clone.path)}")
+            text = w.hbox(name, "stretch", spacing=8)
+            if clone and repo.enabled:
+                branch = w.button(clone.clone.branch or "detached", "repo")
+                branch.setEnabled(False)
+                branch.setToolTip("Already cloned on this branch. tfc-asdev does not switch branches of existing "
+                                  "clones; use git in the repository.")
+                status = w.StatusIcon("done", 16)
+                status.setToolTip(f"Already cloned in {m.paths.short(clone.clone.path)}. Used as it is.")
+            else:
+                branch = w.button(repo.branch_for(m.resolved.platform), "repo",
+                                  on_click=lambda r=repo: self._pick_branch(r))
+                branch.setToolTip("Choose the branch to clone")
+                branch.setEnabled(repo.enabled)
+                status = None
+            edit = w.icon_button("edit", f"Edit {repo.id}", lambda r=repo: self._repo_dialog(r))
             err = w.InlineError(56)
-            row = w.widget_of(w.vbox(
-                w.hbox(toggle, 8, w.Icon("repo", 20), name, "stretch", branch, spacing=8),
-                err, spacing=2, margins=(16, 8, 16, 8)))
-            self.repo_widgets[repo.id] = (toggle, branch, err)
+            issues = [i.message for i in m.issues_under(f"repos.{repo.id}")]
+            conflict = m.clone_conflicts.get(repo.id)
+            if conflict and repo.enabled and not issues:
+                issues = [f"{repo.folder} already holds another repository ({conflict.clone.remote or 'no remote'})."
+                          " Choose another folder in Edit."]
+            err.set_text(issues[0] if issues else None)
+            top = w.hbox(toggle, 8, w.Icon("repo", 20), spacing=8)
+            top.addLayout(text, 1)
+            if status is not None:
+                top.addWidget(status)
+            top.addWidget(branch)
+            top.addWidget(edit)
+            row = w.HoverRow("\n".join(lines))
+            row.setLayout(w.vbox(top, err, spacing=2, margins=(16, 8, 12, 8)))
             self.repo_card.add_row(row)
-        self._repo_ids = [r.id for r in self.model.resolved.repos]
 
-    def _set_repo(self, repo_id: str, field: str, value) -> None:
+    def _set_repo(self, repo_id: str, fields: dict) -> None:
         repo = self.model.resolved.repo(repo_id)
         if repo is None:
             return
         if repo.extra:
-            extras = list(self.model.get("repos.extra", []) or [])
+            extras = [dict(e) for e in (self.model.get("repos.extra", []) or [])]
             for e in extras:
                 if e.get("id") == repo_id:
-                    e[field] = value
+                    e.update(fields)
             self.model.set("repos.extra", extras)
         else:
-            self.model.set(f"repos.{repo_id}.{field}", value)
+            self.model.set_many({f"repos.{repo_id}.{k}": v for k, v in fields.items()})
 
+    def _pick_branch(self, repo) -> None:
+        current = repo.branch_for(self.model.resolved.platform)
+        pick_branch(self, self.model, repo.url, current, lambda b, r=repo.id: self._set_repo(r, {"branch": b}))
+
+    def _repo_dialog(self, repo) -> None:
+        adding = repo is None
+        m = self.model
+        rid = line_edit("" if adding else repo.id, placeholder="lanes")
+        url = line_edit("" if adding else repo.url, placeholder="git@github.com:TecnicoFuelCell/<repo>.git")
+        branch_value = {"name": "main" if adding else repo.branch_for(m.resolved.platform)}
+        branch = w.button(branch_value["name"], "repo")
+        folder = line_edit("" if adding else repo.folder)
+        ws_value = {"path": "." if adding else repo.workspace}
+        workspace = w.button("", "folder")
+        submodules = fluentqt.CheckBox("Clone submodules")
+        submodules.setChecked(False if adding else repo.submodules)
+        folder_touched = {"v": not adding}
+
+        def show_workspace() -> None:
+            p = ws_value["path"]
+            workspace.setText("Repository root (.)" if p == "." else p)
+
+        def set_workspace(p: str) -> None:
+            ws_value["path"] = p
+            show_workspace()
+            dlg.revalidate()
+
+        def set_branch(b: str) -> None:
+            branch_value["name"] = b
+            branch.setText(b)
+            dlg.revalidate()
+
+        def open_workspaces() -> None:
+            local = None
+            if not adding and folder.text().strip() == repo.folder:
+                local = m.resolved.repo_path(repo)
+            pick_workspace(self, m, url.text().strip(), branch_value["name"], ws_value["path"], set_workspace, local)
+
+        show_workspace()
+        branch.clicked.connect(lambda *_: pick_branch(self, m, url.text().strip(), branch_value["name"], set_branch))
+        workspace.clicked.connect(lambda *_: open_workspaces())
+
+        def url_changed(text: str) -> None:
+            if not folder_touched["v"]:
+                base = text.strip().rstrip("/").rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+                folder.setText(base[:-4] if base.endswith(".git") else base)
+            dlg.revalidate()
+
+        def validate() -> str | None:
+            if adding:
+                i = rid.text().strip()
+                if not REPO_ID_RE.match(i):
+                    return "Name: lowercase letters, numbers, - or _ (used in tfc enter <name>)"
+                if m.resolved.repo(i) is not None:
+                    return f"{i} already exists"
+            if not url.text().strip():
+                return "Enter the SSH clone URL"
+            if not NAME_RE.match(folder.text().strip() or "-/"):
+                return "Folder: letters, numbers, ., - or _"
+            tree = m.tree_cache.get((url.text().strip(), branch_value["name"]))
+            p = ws_value["path"]
+            if tree is not None and p != "." and p not in tree.dirs:
+                return f"{p} does not exist in {branch_value['name']}. Choose the ROS workspace again."
+            return None
+
+        def accept() -> None:
+            fields = {"url": url.text().strip(), "branch": branch_value["name"], "folder": folder.text().strip(),
+                      "workspace": posixpath.normpath(ws_value["path"] or "."),
+                      "submodules": submodules.isChecked()}
+            if adding:
+                extras = [dict(e) for e in (m.get("repos.extra", []) or [])]
+                extras.append({"id": rid.text().strip(), "enabled": True, **fields})
+                m.set("repos.extra", extras)
+            else:
+                if isinstance(repo.branch, dict) and fields["branch"] == repo.branch_for(m.resolved.platform):
+                    fields.pop("branch")
+                changed = {k: v for k, v in fields.items() if getattr(repo, k) != v}
+                if changed:
+                    self._set_repo(repo.id, changed)
+
+        title = "Add repository" if adding else f"Edit {repo.id}"
+        dlg = FormDialog(self, title, "Add" if adding else "Save", accept, validate, width=680)
+        url.setToolTip(url.text())
+        url.textChanged.connect(url.setToolTip)
+        if adding:
+            dlg.add_field("Name", rid, "Short name used in tfc enter <name>")
+        dlg.add_field("SSH clone URL", url)
+        dlg.add_field("Branch", branch, "Opens a search of the repository's branches", stretch=False)
+        dlg.add_field("Folder", folder, "Folder name inside your repositories folder")
+        dlg.add_field("ROS workspace", workspace,
+                      "Where tfc enter opens: a folder from the selected branch, or the repository itself",
+                      stretch=False)
+        dlg.add(submodules)
+        if not adding and repo.extra:
+            dlg.add(w.button("Remove this repository", "delete", w.SUBTLE, on_click=lambda: (
+                dlg.dialog.close(),
+                m.set("repos.extra", [e for e in (m.get("repos.extra", []) or []) if e.get("id") != repo.id]))))
+        for e in (rid, url, folder):
+            e.textEdited.connect(lambda _t: dlg.revalidate())
+        url.textEdited.connect(url_changed)
+        folder.textEdited.connect(lambda _t: folder_touched.__setitem__("v", True))
+        dlg.open()
+
+    # ---------------------------------------------------------------- refresh
     def refresh(self) -> None:
         m = self.model
-        sync_text(self.root_edit, str(m.get("layout.root", "")))
-        self.root_row.set_error(m.issue_at("layout.root"))
-        for key, edit in self.folder_edits.items():
-            sync_text(edit, str(m.get(f"layout.{key}", "")))
-            self.folder_errors[key].set_text(m.issue_at(f"layout.{key}"))
-            self.folder_resets[key].setVisible(m.is_customized(f"layout.{key}"))
-        if [r.id for r in m.resolved.repos] != self._repo_ids:
+        folder_sig = (repr(m.get("layout")), repr(m.get("container.mounts")), str(m.resolved.layout.get("root")))
+        if folder_sig != self._folder_sig:
+            self._folder_sig = folder_sig
+            self._build_folders()
+        layout_issues = [i.message for i in m.issues_under("layout")]
+        self.folder_error.set_text(layout_issues[0] if layout_issues else None)
+        repo_sig = repr([(r.id, r.enabled, r.branch, r.folder, r.workspace, r.url) for r in m.resolved.repos]) + \
+            repr([i.message for i in m.issues_under("repos")]) + \
+            repr({k: (str(v.clone.path), v.clone.branch) for k, v in m.found_clones.items()}) + \
+            repr(sorted(m.clone_conflicts))
+        if repo_sig != self._repo_sig:
+            self._repo_sig = repo_sig
             self._build_repos()
-        for repo in m.resolved.repos:
-            toggle, branch, err = self.repo_widgets[repo.id]
-            if toggle.isOn() != repo.enabled:
-                toggle.setIsOn(repo.enabled)
-            sync_text(branch, repo.branch_for(m.resolved.platform))
-            branch.setEnabled(repo.enabled)
-            issues = [i.message for i in m.issues_under(f"repos.{repo.id}")]
-            err.set_text(issues[0] if issues else None)
 
 
 # --------------------------------------------------------------------------
@@ -206,8 +494,7 @@ class DockerForm(Form):
                                      w.button("Add folder", "add", w.SUBTLE, on_click=self._add_mount)))
         self.mount_card = ListCard()
         L.addWidget(self.mount_card)
-        self._mount_count = -1
-        self.mount_widgets: list[tuple] = []
+        self._mount_sig = None
         self._enter_items: list[str] = []
         self.refresh()
 
@@ -226,7 +513,11 @@ class DockerForm(Form):
 
     def _add_mount(self) -> None:
         mounts = self._mounts()
-        mounts.append({"host": "${data}/new", "container": "/data/new", "read_only": False})
+        used = {m.get("host") for m in mounts}
+        layout = self.model.get("layout", {}) or {}
+        free = next((k for k in folder_paths(layout) if f"${{{k}}}" not in used and k != "root"), "data")
+        name = folder_paths(layout).get(free, free).rsplit("/", 1)[-1] or free
+        mounts.append({"host": f"${{{free}}}", "container": f"/data/{name}", "read_only": False})
         self.model.set("container.mounts", mounts)
 
     def _remove_mount(self, index: int) -> None:
@@ -235,28 +526,51 @@ class DockerForm(Form):
             mounts.pop(index)
             self.model.set("container.mounts", mounts)
 
-    def _build_mounts(self, count: int) -> None:
+    def _browse_host(self, index: int) -> None:
+        start = str(self.model.resolved.layout.get("root", self.model.paths.home))
+        path = QFileDialog.getExistingDirectory(self, "Choose a folder on this computer", start)
+        if path:
+            self._set_mount(index, "host", self.model.paths.short(path))
+
+    def _host_combo(self, index: int, value: str) -> fluentqt.ComboBox:
+        combo = fluentqt.ComboBox()
+        combo.setMinimumWidth(180)
+        layout = self.model.get("layout", {}) or {}
+        rel = folder_paths(layout)
+        for node in cfg.folder_tree(layout):
+            combo.addItem(rel[node.key] or "Root folder", f"${{{node.key}}}")
+        if combo.findData(value) < 0:
+            combo.addItem(f"Other: {value}", value)
+        combo.setCurrentIndex(combo.findData(value))
+        combo.setToolTip("Folder on this computer")
+        combo.currentIndexChanged.connect(
+            lambda i, k=index, c=combo: self._set_mount(k, "host", c.itemData(i)) if i >= 0 else None)
+        return combo
+
+    def _build_mounts(self) -> None:
         self.mount_card.clear()
-        self.mount_widgets.clear()
-        for i in range(count):
-            host = line_edit()
-            host.setToolTip("Folder on this computer (${root}, ${code}, ${data}... refer to your folders)")
-            host.textEdited.connect(lambda t, k=i: self._set_mount(k, "host", t))
-            target = line_edit()
+        self.targets: list = []
+        issues = self.model.issues_under("container.mounts")
+        for i, m in enumerate(self._mounts()):
+            host = self._host_combo(i, str(m.get("host", "")))
+            browse = w.icon_button("browse", "Choose another folder", lambda k=i: self._browse_host(k))
+            target = line_edit(str(m.get("container", "")))
             target.setFont(w.theme.mono_font(13))
             target.setToolTip("Path inside the container")
             target.textEdited.connect(lambda t, k=i: self._set_mount(k, "container", t))
             ro = fluentqt.CheckBox("Read-only")
+            ro.setChecked(bool(m.get("read_only", False)))
             ro.toggled.connect(lambda on, k=i: self._set_mount(k, "read_only", bool(on)))
-            delete = w.icon_button("delete", "Remove this folder", lambda k=i: self._remove_mount(k))
+            delete = w.icon_button("delete", "Remove from the container", lambda k=i: self._remove_mount(k))
             err = w.InlineError(34)
+            msgs = [iss.message for iss in issues if iss.path.startswith(f"container.mounts[{i}]")]
+            err.set_text(msgs[0] if msgs else None)
             row = w.widget_of(w.vbox(
-                w.hbox(w.Icon("folder", 20), host, w.Icon("arrow_right", 16, "textSecondary"), target, ro, delete,
-                       spacing=8),
+                w.hbox(w.Icon("folder", 20), host, browse, w.Icon("arrow_right", 16, "textSecondary"), target, ro,
+                       delete, spacing=8),
                 err, spacing=2, margins=(16, 8, 12, 8)))
-            self.mount_widgets.append((host, target, ro, err))
+            self.targets.append((target, err))
             self.mount_card.add_row(row)
-        self._mount_count = count
 
     def refresh(self) -> None:
         m = self.model
@@ -284,19 +598,20 @@ class DockerForm(Form):
         self.enter_row.set_error(m.issue_at("container.default_enter"))
 
         mounts = self._mounts()
-        if len(mounts) != self._mount_count:
-            self._build_mounts(len(mounts))
-        mount_issues = m.issues_under("container.mounts")
-        for i, (host, target, ro, err) in enumerate(self.mount_widgets):
-            sync_text(host, str(mounts[i].get("host", "")))
-            sync_text(target, str(mounts[i].get("container", "")))
-            ro.blockSignals(True)
-            ro.setChecked(bool(mounts[i].get("read_only", False)))
-            ro.blockSignals(False)
-            msgs = [iss.message for iss in mount_issues if iss.path.startswith(f"container.mounts[{i}]")]
+        focused = any(t.hasFocus() for t, _ in getattr(self, "targets", []))
+        sig = (repr([(x.get("host"), x.get("read_only")) for x in mounts]), len(mounts), repr(m.get("layout")))
+        if sig != self._mount_sig or not hasattr(self, "targets"):
+            self._mount_sig = sig
+            self._build_mounts()
+        elif not focused:
+            for (target, _), mount in zip(self.targets, mounts):
+                sync_text(target, str(mount.get("container", "")))
+        issues = m.issues_under("container.mounts")
+        for i, (_, err) in enumerate(getattr(self, "targets", [])):
+            msgs = [iss.message for iss in issues if iss.path.startswith(f"container.mounts[{i}]")]
             err.set_text(msgs[0] if msgs else None)
         w.clear_layout(self.mount_chip_holder)
-        errors = [iss for iss in mount_issues if iss.path.startswith("container.mounts[")]
+        errors = [iss for iss in issues if iss.path.startswith("container.mounts[")]
         if errors:
             self.mount_chip_holder.addWidget(w.CountChip("failed", len(errors)))
 

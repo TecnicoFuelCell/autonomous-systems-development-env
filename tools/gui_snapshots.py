@@ -49,6 +49,8 @@ def main() -> int:
     p.add_argument("--scale", type=float, default=1.0)
     p.add_argument("--suffix", default="")
     p.add_argument("--splash", action="store_true", help="only capture the startup splash")
+    p.add_argument("--dashboard-states", action="store_true", help="dashboard without / with a foreign container")
+    p.add_argument("--existing", action="store_true", help="workspace step with repositories already cloned")
     args = p.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -77,6 +79,45 @@ def main() -> int:
         assert wait_until(lambda: win.splash is None, 10), "splash was not dismissed"
         assert win.start_page is not None and win.stack.currentWidget() is win.start_page
         return 0
+    if args.existing:
+        from tfc_asdev.gui.demo import seed_existing_clones
+        seed_existing_clones(runner, Path(home))
+        model.rescan_clones()
+        win = MainWindow(model, demo=True)
+        win.resize(1440, 900)
+        win.setBackdropEffect(fluentqt.BackdropEffect.Solid)
+        win.show()
+        assert wait_until(lambda: win.start_page is not None and win.start_page.start.isEnabled(), 10)
+        win.start_page.start.click()
+        assert wait_until(lambda: "vehicle" in model.found_clones and "core" in model.found_clones, 10)
+        assert model.resolved.repo("core").folder == "core", model.resolved.repo("core").folder
+        pump(400)
+        win.grab().save(str(out / f"02f-existing-clones{sfx}.png"))
+        win.wizard.go(3)
+        assert wait_until(lambda: win.wizard.review.state == "ready", 10)
+        ids = [op.id for op in win.wizard.review.ops]
+        assert "repo:vehicle" not in ids and "repo:core" not in ids, ids
+        pump(300)
+        win.grab().save(str(out / f"02g-existing-review{sfx}.png"))
+        print(out / f"02f-existing-clones{sfx}.png")
+        return 0
+    if args.dashboard_states:
+        model.save()
+        win = MainWindow(model, demo=True)
+        win.resize(1440, 900)
+        win.setBackdropEffect(fluentqt.BackdropEffect.Solid)
+        win.show()
+        dash = win.manage.dashboard
+        assert wait_until(lambda: dash.status_text.text() == "Not created", 10), dash.status_text.text()
+        pump(300)
+        win.grab().save(str(out / f"15-dashboard-missing{sfx}.png"))
+        runner.container_up = True  # a container with our name that we did not create
+        dash.refresh()
+        assert wait_until(lambda: "not created by" in dash.status_text.text(), 10)
+        pump(300)
+        win.grab().save(str(out / f"16-dashboard-foreign{sfx}.png"))
+        print(out / f"15-dashboard-missing{sfx}.png")
+        return 0
     win = MainWindow(model, demo=True)
     win.resize(1440, 900)
     win.setBackdropEffect(fluentqt.BackdropEffect.Solid)
@@ -96,6 +137,35 @@ def main() -> int:
     win.start_page.start.click()
     pump(200)
     snap("02-workspace")
+    from tfc_asdev.gui.pages.forms import WorkspaceForm
+    ws_form = win.wizard.findChild(WorkspaceForm)
+    ws_form._add_folder("data")
+    pump(400)
+    snap("02b-add-folder")
+    for dlg in win.findChildren(fluentqt.ContentDialog):
+        dlg.close()
+    pump(300)
+    ws_form._pick_branch(model.resolved.repo("vehicle"))
+    assert wait_until(lambda: model.resolved.repos[0].url in model.branch_cache, 10)
+    pump(400)
+    snap("02c-branch-picker")
+    for pal in win.findChildren(fluentqt.CommandPalette):
+        pal.close()
+    pump(300)
+    ws_form._repo_dialog(model.resolved.repo("simulation"))
+    pump(400)
+    snap("02d-repo-dialog")
+    from tfc_asdev.gui.dialogs import pick_workspace
+    sim = model.resolved.repo("simulation")
+    pick_workspace(win, model, sim.url, "main", sim.workspace, lambda p: None)
+    assert wait_until(lambda: (sim.url, "main") in model.tree_cache, 10)
+    pump(400)
+    snap("02e-workspace-picker")
+    for pal in win.findChildren(fluentqt.CommandPalette):
+        pal.close()
+    for dlg in win.findChildren(fluentqt.ContentDialog):
+        dlg.close()
+    pump(300)
     win.wizard.go(1)
     snap("03-docker")
     model.set("container.name", "TFC autonomous")
@@ -132,6 +202,9 @@ def main() -> int:
     model.discard()
     win.manage.nav.select("activity")
     snap("12-activity")
+    from tfc_asdev import activity
+    win.manage.activity._open(activity.list_runs(model.paths)[0])
+    snap("12b-activity-steps")
     win.manage.nav.select("settings")
     snap("13-settings")
     win._show_text_size()

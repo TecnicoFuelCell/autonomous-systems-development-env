@@ -96,7 +96,7 @@ def test_layout_references_and_loops(home):
 def test_posix_home_and_single_issue_per_folder():
     resolved, issues = cfg.resolve(cfg.effective_config({}), Path("/home/u"), "jetson")
     assert cfg.errors_only(issues) == []
-    assert len(resolved.mounts) == 4
+    assert len(resolved.mounts) == 3
     _, issues = cfg.resolve_layout({"root": "relative", "code": "${root}/c", "data": "${root}/d"}, Path("/home/u"))
     assert [i.path for i in issues] == ["layout.root"]
 
@@ -108,10 +108,39 @@ def test_container_name_validation(home):
 
 def test_duplicate_container_path(home):
     mounts = cfg.load_defaults()["container"]["mounts"]
-    mounts[3]["container"] = "/data/logs"
+    mounts[2]["container"] = "/data/logs"
     _, issues = resolve(home, {"container": {"mounts": mounts}})
-    dup = [i for i in issues if i.path == "container.mounts[3].container"]
+    dup = [i for i in issues if i.path == "container.mounts[2].container"]
     assert dup and "already used by logs" in dup[0].message
+
+
+def test_removing_a_recommended_folder_is_remembered(paths):
+    effective = cfg.effective_config({})
+    del effective["layout"]["rosbags"]
+    effective["container"]["mounts"] = [m for m in effective["container"]["mounts"] if m["host"] != "${rosbags}"]
+    overrides = cfg.save_overrides(paths, effective)
+    assert overrides["layout"] == {"rosbags": None}
+    reloaded = cfg.effective_config(cfg.load_overrides(paths))
+    assert "rosbags" not in reloaded["layout"]
+    resolved, issues = cfg.resolve(reloaded, paths.home, "desktop")
+    assert cfg.errors_only(cfg.validate(resolved, issues)) == []
+
+
+def test_mount_of_removed_folder_is_explained(home):
+    _, issues = resolve(home, {"layout": {"rosbags": None}})
+    msg = next(i.message for i in issues if i.path == "container.mounts[2].host")
+    assert "rosbags no longer exists" in msg
+
+
+def test_folder_tree_and_keys():
+    layout = cfg.load_defaults()["layout"]
+    nodes = cfg.folder_tree(layout)
+    assert [(n.key, n.depth, n.name) for n in nodes] == [
+        ("root", 0, "~/tfc-autonomous"), ("code", 1, "repositories"), ("data", 1, "data"),
+        ("logs", 2, "logs"), ("rosbags", 2, "rosbags")]
+    assert cfg.descendants(layout, "data") == ["data", "logs", "rosbags"]
+    assert cfg.new_folder_key(layout, "My Maps") == "my_maps"
+    assert cfg.new_folder_key(layout, "logs") == "logs_2"
 
 
 def test_default_enter_must_be_enabled_and_mounted(home):

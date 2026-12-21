@@ -420,6 +420,7 @@ class ReviewApplyView(QWidget):
     def _applied(self, results) -> None:
         failed = [r for r in results if r.status == Status.FAILED]
         self.notice = None
+        self.model.rescan_clones()
         if failed:
             err = failed[0].error
             if err and err.id == "cancelled":

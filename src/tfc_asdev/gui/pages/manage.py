@@ -132,6 +132,7 @@ class NavList(QWidget):
 class Dashboard(w.Page):
     rebuild_requested = Signal()
     open_activity = Signal()
+    apply_requested = Signal()
 
     def __init__(self, model: SetupModel, parent=None):
         super().__init__("Dashboard", parent)
@@ -146,17 +147,19 @@ class Dashboard(w.Page):
         self.image = w.label("", FontRole.Caption, w.SECONDARY)
         self.start_stop = w.button("Start", "start", on_click=self._start_stop)
         self.enter = w.button("Enter", "enter", w.ACCENT, on_click=lambda: self._enter(None))
+        self.create = w.button("Create container", "add", w.ACCENT, on_click=self.apply_requested.emit)
         self.open_in = fluentqt.DropDownButton()
         self.open_in.setText("Open in")
         self.open_menu = QMenu(self.open_in)
         self.open_in.setMenu(self.open_menu)
-        rebuild = w.button("Rebuild image", "retry", w.SUBTLE, on_click=self.rebuild_requested.emit)
+        self.rebuild = w.button("Rebuild image", "retry", w.SUBTLE, on_click=self.rebuild_requested.emit)
         card.setLayout(w.vbox(
             w.hbox(w.Icon("docker", 24), 4, w.vbox(self.name, self.image, spacing=0), "stretch",
                    self.status_icon, self.status_text, spacing=8),
-            w.hbox(self.enter, self.open_in, self.start_stop, "stretch", rebuild, spacing=8),
+            w.hbox(self.create, self.enter, self.open_in, self.start_stop, "stretch", self.rebuild, spacing=8),
             spacing=14, margins=(16, 14, 16, 14)))
         self.add(card)
+        self._set_actions(None)
 
         self.add(w.section_header("Repositories"))
         self.repo_card = ListCard()
@@ -167,6 +170,7 @@ class Dashboard(w.Page):
         self.add(self.activity_card)
         self.finish()
         self.container_status: str | None = None
+        self._sticky: tuple | None = None
 
     def refresh(self) -> None:
         m = self.model
@@ -179,9 +183,14 @@ class Dashboard(w.Page):
             action.triggered.connect(lambda _=False, rid=repo.id: self._enter(rid))
             self.open_menu.addAction(action)
         ctx = m.context()
+        self._set_actions(None)
+        self.status_icon.set_status("running")
+        self.status_text.setText("Checking…")
 
         def probe():
             status = docker_mod.container_status(ctx)
+            info = {"status": status, "ours": status is not None and docker_mod.created_by_app(ctx),
+                    "image": docker_mod.image_exists(ctx)}
             repos = []
             for repo in r.enabled_repos:
                 path = r.repo_path(repo)
@@ -191,7 +200,7 @@ class Dashboard(w.Page):
                 res = ctx.runner.run(["git", "-C", str(path), "rev-parse", "--abbrev-ref", "HEAD"], timeout=10)
                 dirty = ctx.runner.run(["git", "-C", str(path), "status", "--porcelain"], timeout=10)
                 repos.append((repo.id, res.stdout.strip() if res.ok else "?", bool(dirty.ok and dirty.stdout.strip())))
-            return status, repos
+            return info, repos
 
         run_async(probe, self._show)
         w.clear_layout(self.activity_card.rows)
@@ -202,19 +211,46 @@ class Dashboard(w.Page):
         for run in runs:
             self.activity_card.add_row(activity_row(run))
 
-    def _show(self, result) -> None:
-        status, repos = result
-        self.container_status = status
-        if status == "running":
-            self.status_icon.set_status("done")
-            self.status_text.setText("Running")
+    def _set_actions(self, state: str | None) -> None:
+        """state: None (checking), missing, foreign, running, stopped."""
+        ours = state in ("running", "stopped")
+        self.create.setVisible(state == "missing")
+        for b in (self.enter, self.open_in, self.start_stop):
+            b.setVisible(state not in ("missing", "foreign"))
+            b.setEnabled(ours)
+        self.rebuild.setEnabled(state is not None)
+        if state == "running":
             self.start_stop.setText("Stop")
             self.start_stop.setIconGlyph(w.glyph("stop"), 16)
         else:
-            self.status_icon.set_status("waiting" if status else "failed")
-            self.status_text.setText(status.capitalize() if status else "Not created")
             self.start_stop.setText("Start")
             self.start_stop.setIconGlyph(w.glyph("start"), 16)
+
+    def _show(self, result) -> None:
+        info, repos = result
+        status = info["status"]
+        self.container_status = status
+        self.rebuild.setText("Rebuild image" if info["image"] else "Build image")
+        self._message(self._sticky)
+        if status is None:
+            state = "missing"
+            self.status_icon.set_status("waiting")
+            self.status_text.setText("Not created")
+        elif not info["ours"]:
+            state = "foreign"
+            self.status_icon.set_status("warning")
+            self.status_text.setText(f"{status.capitalize()} · not created by tfc-asdev")
+            action = w.button("Review & apply", style=w.ACCENT, on_click=self.apply_requested.emit)
+            self._message((w.SEV_WARNING, "Not created by tfc-asdev", "Apply your settings to replace it.", action))
+        elif status == "running":
+            state = "running"
+            self.status_icon.set_status("done")
+            self.status_text.setText("Running")
+        else:
+            state = "stopped"
+            self.status_icon.set_status("waiting")
+            self.status_text.setText(status.capitalize())
+        self._set_actions(state)
         w.clear_layout(self.repo_card.rows)
         for rid, branch, dirty in repos:
             caption = "not cloned" if branch is None else branch
@@ -250,9 +286,9 @@ class Dashboard(w.Page):
             self.start_stop.setEnabled(True)
             if code != 0:
                 err = m.errors_catalog.describe(f"docker compose {args[0]}", "\n".join(lines))
-                self._message((w.SEV_ERROR, err.title, err.fix))
+                self._sticky = (w.SEV_ERROR, err.title, err.fix)
             else:
-                self._message(None)
+                self._sticky = None
             self.refresh()
 
         run_async(work, done)
@@ -276,7 +312,12 @@ def activity_row(run: activity.Run) -> QWidget:
 # Activity
 # --------------------------------------------------------------------------
 
+GROUP_ICONS = {"Workspace": "workspace", "Docker": "docker", "Shortcuts": "shortcuts"}
+
+
 class ActivityPage(QWidget):
+    """Runs -> steps of one run (status, reason, duration) -> output of one step."""
+
     def __init__(self, model: SetupModel, parent=None):
         super().__init__(parent)
         self.model = model
@@ -285,19 +326,78 @@ class ActivityPage(QWidget):
         self.list_card = ListCard()
         self.list_page.add(self.list_card)
         self.list_page.finish()
-        self.detail = QWidget()
-        self.detail_title = w.label("", FontRole.Subtitle)
-        self.detail_log = w.LogView()
+
+        self.steps_page = w.Page("")
+        self.steps_title = w.label("", FontRole.Subtitle)
+        self.steps_status = w.StatusIcon("done", 20)
+        self.steps_chips = w.hbox(spacing=12)
+        self.steps_page.add(w.hbox(w.icon_button("back", "Back to Activity", lambda: self.stack.setCurrentWidget(
+            self.list_page)), self.steps_status, self.steps_title, "stretch", self.steps_chips, spacing=8))
+        self.steps_banner = QVBoxLayout()
+        self.steps_page.add(self.steps_banner)
+        self.steps_box = QVBoxLayout()
+        self.steps_box.setSpacing(12)
+        self.steps_page.add(self.steps_box)
+        self.steps_page.finish()
+
+        self.output_page = QWidget()
+        self.output_title = w.label("", FontRole.Subtitle)
+        self.output_log = w.LogView()
         log_card = fluentqt.Card()
-        log_card.setLayout(w.vbox(self.detail_log, margins=(1, 1, 1, 1)))
-        self.detail.setLayout(w.vbox(
-            w.hbox(w.icon_button("back", "Back to Activity", lambda: self.stack.setCurrentWidget(self.list_page)),
-                   self.detail_title, "stretch", spacing=8),
+        log_card.setLayout(w.vbox(self.output_log, margins=(1, 1, 1, 1)))
+        self.output_page.setLayout(w.vbox(
+            w.hbox(w.icon_button("back", "Back to the steps", lambda: self.stack.setCurrentWidget(self.steps_page)),
+                   self.output_title, "stretch", spacing=8),
             log_card, spacing=12, margins=(32, 20, 32, 20)))
-        self.stack.addWidget(self.list_page)
-        self.stack.addWidget(self.detail)
+        for page in (self.list_page, self.steps_page, self.output_page):
+            self.stack.addWidget(page)
         QVBoxLayout(self).addWidget(self.stack)
         self.layout().setContentsMargins(0, 0, 0, 0)
+
+    def _open(self, run: activity.Run) -> None:
+        self.steps_title.setText(f"Applied changes · {run.started:%d %b %Y %H:%M}")
+        self.steps_status.set_status(run.status)
+        w.clear_layout(self.steps_chips)
+        for status in ("done", "warning", "failed", "blocked", "waiting"):
+            if run.counts.get(status):
+                self.steps_chips.addWidget(w.CountChip(status, run.counts[status]))
+        w.clear_layout(self.steps_banner)
+        failed = next((t for t in run.tasks if t["status"] == "failed"), None)
+        if failed and failed.get("error"):
+            self.steps_banner.addWidget(w.info_bar(w.SEV_ERROR, failed["error"]["title"], failed["error"]["fix"]))
+        w.clear_layout(self.steps_box)
+        for group in ("Workspace", "Docker", "Shortcuts"):
+            tasks = [t for t in run.tasks if t["group"] == group]
+            if not tasks:
+                continue
+            card = w.GroupCard(GROUP_ICONS[group], group)
+            counts: dict[str, int] = {}
+            for t in tasks:
+                counts[t["status"]] = counts.get(t["status"], 0) + 1
+                row = w.ElidedRow(t["status"], t["title"], t.get("detail", ""))
+                if t.get("error"):
+                    row.set_caption(t["error"]["title"])
+                elif t.get("warning"):
+                    row.set_caption(t["warning"])
+                elif t["status"] == "blocked":
+                    row.set_caption("Blocked")
+                if t.get("output"):
+                    show = lambda task=t: self._show_output(task)  # noqa: E731
+                    row.trailing.addWidget(w.button("Show output", "output", w.SUBTLE, on_click=show)
+                                           if t["status"] == "failed" else w.icon_button("output", "Show output", show))
+                if t["status"] in ("done", "warning", "failed"):
+                    m, s = divmod(int(t.get("duration", 0)), 60)
+                    row.trailing.addWidget(w.label(f"{m}:{s:02d}", FontRole.Caption, w.SECONDARY))
+                card.rows.addWidget(row)
+            card.set_counts(counts)
+            card.set_expanded(bool(counts.get("failed") or counts.get("warning")) or len(run.tasks) <= 4)
+            self.steps_box.addWidget(card)
+        self.stack.setCurrentWidget(self.steps_page)
+
+    def _show_output(self, task: dict) -> None:
+        self.output_title.setText(f"Output · {task['title']}")
+        self.output_log.set_lines(task.get("output", []))
+        self.stack.setCurrentWidget(self.output_page)
 
     def refresh(self) -> None:
         self.stack.setCurrentWidget(self.list_page)
@@ -311,12 +411,6 @@ class ActivityPage(QWidget):
             row.setCursor(Qt.PointingHandCursor)
             row.mousePressEvent = lambda e, r=run: self._open(r)
             self.list_card.add_row(row)
-
-    def _open(self, run: activity.Run) -> None:
-        self.detail_title.setText(f"Applied changes · {run.started:%d %b %Y %H:%M}")
-        self.detail_log.set_lines(run.output())
-        self.stack.setCurrentWidget(self.detail)
-
 
 # --------------------------------------------------------------------------
 # Settings
@@ -454,6 +548,7 @@ class ManagePage(QWidget):
         self.dashboard = Dashboard(model)
         self.dashboard.rebuild_requested.connect(self._rebuild)
         self.dashboard.open_activity.connect(lambda: self.nav.select("activity"))
+        self.dashboard.apply_requested.connect(lambda: self._open_review())
         self.pages["dashboard"] = self.dashboard
         for key, title, form_cls in (("workspace", "Workspace", WorkspaceForm), ("docker", "Docker", DockerForm),
                                      ("shortcuts", "Shortcuts", ShortcutsForm)):

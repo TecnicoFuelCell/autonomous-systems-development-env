@@ -58,11 +58,13 @@ See "Not done yet" in the design doc for the remaining work.
 - Repositories are data: the catalog `src/tfc_asdev/data/repos.json` holds
   ids, URLs, branches, folders and workspace paths. Never hardcode repo
   details in code; the user config can override entries or add repos.
-- Always a fresh setup; existing clones/containers are not adopted. The image
-  is built locally (no registry pull yet).
+- Existing clones in the repositories folder are detected by remote URL and
+  used as they are (`clones.py`); containers not created by tfc-asdev are
+  flagged. The image is built locally (no registry pull yet).
 - The compose split is done in `autonomous-systems-docker` itself, on both
   the `jetson` and `desktop` branches.
-- Config stores only values that differ from the recommended defaults.
+- Config stores only values that differ from the recommended defaults; a
+  `null` value removes a recommended key (e.g. a folder the user removed).
 - Every change is planned, shown in Review, then applied. Anything the app
   creates is recorded so it can be removed when a feature is turned off.
 - Errors follow one system (see "Error feedback" in the design doc): same

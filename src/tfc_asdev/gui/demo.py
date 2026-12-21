@@ -33,6 +33,43 @@ BUILD_STEPS = [
 ]
 
 
+DEMO_TREES = {
+    "autonomous-systems-vehicle": (["ros2-vehicle", "docs", "embedded", ".github"],
+                                   [f"ros2-vehicle/{p}" for p in ("gps_pub", "imu_pub", "joystick_pub", "uart_reader",
+                                                                   "uart_writer", "vehicle_bringup", "webcam_pub")],
+                                   ["core"]),
+    "autonomous-systems-simulation": (["ros2_ws", "ros2_ws/src"], ["ros2_ws/src/sim", "ros2_ws/src/sim_bringup"],
+                                      ["ros2_ws/src/core"]),
+    "autonomous-systems-core": (["ros2-core", "ros2-core/src", "docs"],
+                                [f"ros2-core/src/{p}" for p in ("perception", "planning", "control", "what_could_go_wrong")],
+                                ["io"]),
+}
+
+
+def demo_tree(name: str) -> str:
+    dirs, packages, submodules = DEMO_TREES.get(name, (["docs"], [], []))
+    lines = [f"040000 tree 0\t{d}" for d in dirs]
+    for p in packages:
+        lines += [f"040000 tree 0\t{p}", f"100644 blob 0\t{p}/package.xml"]
+    lines += [f"160000 commit 0\t{s}" for s in submodules]
+    return "\n".join(lines)
+
+
+def add_existing_clone(runner: "DemoRunner", path: Path, url: str, branch: str = "main") -> None:
+    """Pretend the user already cloned a repository (for trying clone detection)."""
+    (path / ".git").mkdir(parents=True, exist_ok=True)
+    runner.remotes[str(path)] = url
+    runner.branches[str(path)] = branch
+
+
+def seed_existing_clones(runner: "DemoRunner", home: Path) -> None:
+    """vehicle cloned on a feature branch, core cloned under a short folder name."""
+    code = home / "tfc-autonomous" / "repositories"
+    add_existing_clone(runner, code / "autonomous-systems-vehicle",
+                       "git@github.com:TecnicoFuelCell/autonomous-systems-vehicle.git", "feat/imu-usb-fallback")
+    add_existing_clone(runner, code / "core", "https://github.com/TecnicoFuelCell/autonomous-systems-core", "main")
+
+
 class DemoRunner(Runner):
     def __init__(self, fail: str | None = None, speed: float = 1.0):
         self.fail = fail
@@ -40,6 +77,9 @@ class DemoRunner(Runner):
         self.image_built = False
         self.container_up = False
         self.cancelled = False
+        self.tree_clones: dict[str, str] = {}
+        self.remotes: dict[str, str] = {}   # clone path -> origin URL
+        self.branches: dict[str, str] = {}  # clone path -> checked-out branch
 
     def _sleep(self, seconds: float) -> None:
         time.sleep(seconds / self.speed)
@@ -61,7 +101,12 @@ class DemoRunner(Runner):
             self._sleep(0.15)
             if self.fail == "ssh" and c[-1].endswith("autonomous-systems-io.git"):
                 return Result(128, "", "git@github.com: Permission denied (publickey).")
-            return Result(0, "abc123\trefs/heads/main")
+            if c[-1].endswith("autonomous-systems-docker.git"):
+                names = ["jetson", "desktop", "feat/tfc-asdev-jetson", "feat/tfc-asdev-desktop", "feat/sensor-fusion"]
+            else:
+                names = ["main", "feat/sensor-fusion", "feat/gps-velocity", "fix/joystick-pedal-current-conflict",
+                         "refactor/package-reorganization"]
+            return Result(0, "\n".join(f"abc{i}\trefs/heads/{n}" for i, n in enumerate(names)))
         if c[:3] == ["docker", "image", "inspect"]:
             return Result(0 if self.image_built else 1, "[]" if self.image_built else "", "" if self.image_built else "No such image")
         if c[:2] == ["docker", "inspect"]:
@@ -71,9 +116,20 @@ class DemoRunner(Runner):
             return Result(0)
         if c[:1] == ["nvidia-smi"]:
             return Result(0, DEMO_PLATFORM.gpu)
+        if c[:2] == ["git", "clone"] and "--no-checkout" in c:
+            self._sleep(0.6)
+            Path(c[-1]).mkdir(parents=True, exist_ok=True)
+            self.tree_clones[c[-1]] = c[-2].rsplit("/", 1)[-1].removesuffix(".git")
+            return Result(0)
+        if c[:2] == ["git", "-C"] and "ls-tree" in c:
+            name = self.tree_clones.get(c[2]) or Path(c[2]).name
+            return Result(0, demo_tree(name))
+        if c[:2] == ["git", "-C"] and "remote" in c:
+            url = self.remotes.get(c[2])
+            return Result(0, url + "\n") if url else Result(2, "", "error: No such remote 'origin'")
         if c[:2] == ["git", "-C"]:
             if "rev-parse" in c:
-                return Result(0, "main\n")
+                return Result(0, self.branches.get(c[2], "main") + "\n")
             return Result(0, "")
         return Result(0)
 
@@ -111,6 +167,8 @@ class DemoRunner(Runner):
             on_line("fatal: Could not read from remote repository.")
             return 128
         (target / ".git").mkdir(parents=True, exist_ok=True)
+        self.remotes[str(target)] = c[-2]
+        self.branches[str(target)] = c[c.index("--branch") + 1] if "--branch" in c else "main"
         if name == "autonomous-systems-docker":
             for f in ("compose.yaml", "compose.desktop.yaml", "compose.jetson.yaml"):
                 (target / f).write_text("services: {}\n")

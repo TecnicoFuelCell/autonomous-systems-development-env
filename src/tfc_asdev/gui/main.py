@@ -13,6 +13,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tfc-asdev", description="TFC autonomous-systems environment setup.")
     parser.add_argument("--demo", action="store_true", help="simulated machine in a throwaway home folder")
     parser.add_argument("--demo-fail", choices=["build", "clone", "ssh", "docker"], help="show an error state in demo mode")
+    parser.add_argument("--demo-existing", action="store_true",
+                        help="in demo mode, pretend vehicle and core are already cloned")
     parser.add_argument("--demo-speed", type=float, default=1.0, help=argparse.SUPPRESS)
     parser.add_argument("--home", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
@@ -34,9 +36,13 @@ def main(argv: list[str] | None = None) -> int:
     fluentqt.initialize_resources()
 
     if args.demo:
-        from tfc_asdev.gui.demo import DEMO_PLATFORM, DemoRunner
+        from pathlib import Path
+
+        from tfc_asdev.gui.demo import DEMO_PLATFORM, DemoRunner, seed_existing_clones
         home = args.home or tempfile.mkdtemp(prefix="tfc-asdev-demo-")
         runner = DemoRunner(fail=args.demo_fail, speed=args.demo_speed)
+        if args.demo_existing:
+            seed_existing_clones(runner, Path(home))
     else:
         home = args.home
         runner = SystemRunner()

@@ -99,6 +99,26 @@ def test_cli_config_set_reset_export_import(home, tmp_path, capsys):
     assert saved["container"]["default_enter"] == "simulation"
 
 
+def test_container_status_ignores_other_objects_and_ownership(ctx):
+    from tfc_asdev.modules import docker
+    r = FakeRunner().on(["docker", "inspect", "--type", "container"], Result(0, "running\n"))
+    ctx.runner = r
+    assert docker.container_status(ctx) == "running"
+    assert ["docker", "inspect", "--type", "container", "-f", "{{.State.Status}}", "tfc-autonomous"] in r.calls
+    assert not docker.created_by_app(ctx)  # e.g. a container left over from the old jetson setup
+    ctx.state.section("container").update({"name": "tfc-autonomous", "config_hash": "abc"})
+    assert docker.created_by_app(ctx)
+
+
+def test_list_branches_sorts_main_first():
+    from tfc_asdev.modules import docker
+    r = FakeRunner().on(["git", "ls-remote"], Result(0, "a\trefs/heads/feat/x\nb\trefs/heads/main\nc\trefs/heads/dev\n"))
+    assert docker.list_branches(r, "git@github.com:T/x.git") == (["main", "dev", "feat/x"], "")
+    r = FakeRunner().on(["git", "ls-remote"], Result(128, "", "Permission denied (publickey)"))
+    branches, err = docker.list_branches(r, "git@github.com:T/x.git")
+    assert branches == [] and "publickey" in err
+
+
 def test_cli_parser_has_all_commands():
     parser = cli.build_parser()
     for cmd in ("enter", "up", "stop", "down", "build", "logs", "ps", "status", "doctor", "plan", "apply"):

@@ -8,12 +8,18 @@ Status: design and visual direction approved; core, `tfc` CLI and GUI
 implemented; compose split done on local branches in
 `autonomous-systems-docker`. Not tested on real Linux/Docker yet.
 
+### Known library issue
+
+FluentQt's Linux client-side frame (`src/components/windowing/WindowChromeFrame.cpp`)
+sets the resize cursor on the whole window from its edge hit zones and relies on
+Leave events to reset it; on X11/Wayland these can be missed, so the cursor stays
+a resize arrow. tfc-asdev sets an explicit arrow cursor on the title bar and
+content as a workaround; the proper fix belongs in FluentQt.
+
 ### Not done yet
 
 - Packaging (PyInstaller onedir per architecture, release CI, first-run
   self-install into `~/.local`).
-- Workspace: live `TreeView` folder preview; add/remove custom repositories,
-  edit repo folder/URL/workspace in the GUI (possible via `tfc config set`).
 - Dashboard: pull / re-clone actions per repository.
 - Narrow windows: collapse the wizard rail and navigation list to icons.
 - `Toast` for background events (e.g. the container stops while the app is open).
@@ -75,7 +81,7 @@ The `implementation_spec` in the brief is the visual contract for GUI work.
 |---|---|
 | Docker repo compose layout | Changed in `autonomous-systems-docker` itself (both `jetson` and `desktop` branches) as part of this work. |
 | Image source | Build locally only for the first version. Pulling a prebuilt image from a registry may come later. |
-| Existing clones / containers | Always a fresh setup in the chosen folders. Existing clones and containers are not adopted. |
+| Existing clones / containers | Clones already in the repositories folder are detected by their remote URL (even under another folder name, which is then adopted) and used as they are: never cloned again, branch never switched. A folder holding a different repository is reported. Containers not created by tfc-asdev are flagged and replaced only through Review & apply. |
 | Visual design | Three full-window concepts and a user choice before building the real UI. |
 | Testing | Automated tests in GitHub Actions on Linux; the user tests manually on a Linux desktop and a Jetson. No system installs on the Windows dev machine. |
 | Containers | Exactly one container per user. |
@@ -278,6 +284,42 @@ mounts (host folder, container path, read-only), which host folder is mounted at
 - Changing the default enter target applies immediately; changing a mount
   requires recreating the container and is flagged in Review, never silent.
 
+## Folders, repositories and where tfc enter opens
+
+- Folders are a tree under the root folder. In the GUI the user adds a folder
+  by picking its parent and a name (optionally making it available in the
+  container), renames or removes folders; nobody types `${...}`. In the config
+  each folder is still `"key": "${parent}/name"`.
+- Only the root folder and `repositories` are required. Removing a recommended
+  folder is stored as `null` in config.json (e.g. `"layout": {"rosbags": null}`)
+  so it does not come back with the recommendations. Folders already on disk are
+  never deleted. `models` is not in the recommendations (add it if needed).
+- Each folder shows what it is for (tooltip and caption) and its path inside
+  the container when it is mounted.
+- Branches are chosen from the repository's real branches (`git ls-remote
+  --heads`, before cloning) in a `CommandPalette` search, so the branch always
+  exists.
+- Nothing about repository layout is hardcoded. The whole `repositories`
+  folder is mounted at `/workspace`; each repository has a `workspace` field
+  (path inside the repo, `.` for vehicle, `ros2_ws` for simulation) used by
+  `tfc enter <repo>`. It is editable per repo (Edit dialog in the GUI, or
+  `tfc config set repos.<id>.workspace <path>`), as are the folder, URL and
+  submodules. Extra repositories can be added the same way.
+- Existing clones (`clones.py`): the repositories folder is scanned whenever it
+  changes (`git remote get-url origin` per subfolder, URLs normalized so SSH and
+  HTTPS match). Found repositories show "Already cloned in <folder>" with their
+  current branch (read-only) and are skipped by the plan; one found under
+  another folder name gets its folder setting updated to that name; a
+  configured folder that holds another repository shows an inline error, and
+  the plan fails that task with "Folder holds another repository".
+- In the GUI the ROS workspace is picked from the folders that exist in the
+  selected branch (`repo_tree.py`): the local clone is read when present,
+  otherwise a temporary tree-only clone (`--depth 1 --filter=blob:none
+  --no-checkout`, no file contents). Suggestions come first: the repository
+  root when it holds ROS packages, and folders with a `src/` of packages; then
+  every folder, searchable. Changing the branch re-checks that the chosen
+  folder still exists.
+
 ## Saved data (XDG)
 
 - `~/.config/tfc-asdev/config.json`: user config, storing only values that
@@ -309,8 +351,7 @@ Example config (only customized values are stored; this shows the full shape):
     "mounts": [
       { "host": "${code}", "container": "/workspace" },
       { "host": "${data}/logs", "container": "/data/logs" },
-      { "host": "${data}/rosbags", "container": "/data/rosbags" },
-      { "host": "${data}/models", "container": "/data/models" }
+      { "host": "${data}/rosbags", "container": "/data/rosbags" }
     ],
     "default_enter": "vehicle"
   },
@@ -407,15 +448,21 @@ Shown during Apply when the image builds, and from Docker > Rebuild.
 
 ### Management area (nav items mirror the wizard)
 
-- **Dashboard** (home icon): container card (status, image, workspace mount;
-  Start / Enter / Open in... / Stop / Rebuild), repo summary (branch,
-  ahead/behind, dirty), recent activity.
+- **Dashboard** (home icon): container card, repo summary (branch, dirty),
+  recent activity. Container states: checking (actions disabled); not created
+  (only "Create container", which opens Review & apply); exists but not created
+  by tfc-asdev, e.g. left over from the old jetson setup (warning + Review &
+  apply to replace it, other actions hidden); running (Enter, Open in, Stop);
+  stopped (Enter starts it, Open in, Start). Status uses
+  `docker inspect --type container`; ownership comes from state.json.
 - **Workspace** (folder): folders and repositories (status, branch, pull, open
   folder, re-clone, add custom repo, workspace path per repo).
 - **Docker** (cube): image (last build, Rebuild opens the build view) and the
   container (name, mounts, default enter target).
 - **Shortcuts** (terminal/window): shell integration and launcher.
-- **Activity** (history): applied changes and builds with timestamps and logs.
+- **Activity** (history): list of runs -> the steps of a run grouped like
+  Review & apply (status, reason, duration, failure banner) -> the output of
+  one step. Never a single wall of text.
 - **Settings** (gear, bottom): theme, text size, re-run wizard, open config file,
   import / export, reset all to recommended, check for updates, about.
 
@@ -526,7 +573,10 @@ output.
   is the only accent (no brand seed); the TFC logo (`../branding/`) is used for
   the title-bar mark and app icon. Status colors only for status.
 - Keep text to a minimum: group items, use icons with counts, show details on
-  demand (tooltip or expand).
+  demand (tooltip or expand). Rows never carry description lines or info
+  icons: list rows are `widgets.HoverRow`, which shows a faint highlight on
+  hover and the details (what it is for, paths, URL) in a FluentQt `ToolTip`;
+  status icons explain themselves in their tooltip.
 - 4 px grid, consistent row/card heights and control sizes. Pages use a max
   content width of 880 px, left-aligned (like Windows Settings) so labels and
   their right-side status stay close; the image build view fills the width.

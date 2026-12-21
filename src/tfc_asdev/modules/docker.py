@@ -18,8 +18,32 @@ def image_exists(ctx: Context) -> bool:
 
 
 def container_status(ctx: Context) -> str | None:
-    res = ctx.runner.run(["docker", "inspect", "-f", "{{.State.Status}}", ctx.resolved.container_name], timeout=30)
+    """State of the container with our name (running, exited, ...), or None if there is none."""
+    res = ctx.runner.run(["docker", "inspect", "--type", "container", "-f", "{{.State.Status}}",
+                          ctx.resolved.container_name], timeout=30)
     return res.stdout.strip() if res.ok else None
+
+
+def created_by_app(ctx: Context) -> bool:
+    """True when tfc-asdev created the existing container (recorded in state.json)."""
+    section = ctx.state.section("container")
+    return bool(section.get("config_hash")) and section.get("name") == ctx.resolved.container_name
+
+
+def list_branches(runner, url: str) -> tuple[list[str], str]:
+    """Remote branch names via git ls-remote (works before cloning). Returns (branches, error output)."""
+    from tfc_asdev.modules.repos import GIT_ENV
+    from tfc_asdev.runner import clean_env
+
+    res = runner.run(["git", "ls-remote", "--heads", url], env=clean_env(GIT_ENV), timeout=30)
+    if not res.ok:
+        return [], res.output
+    names = []
+    for line in res.stdout.splitlines():
+        parts = line.split("\trefs/heads/", 1)
+        if len(parts) == 2:
+            names.append(parts[1].strip())
+    return sorted(names, key=lambda b: (b not in ("main", "master", "jetson", "desktop"), b.lower())), ""
 
 
 def plan(ctx: Context, earlier: list[Op]) -> list[Op]:
@@ -52,8 +76,9 @@ def plan(ctx: Context, earlier: list[Op]) -> list[Op]:
         ops.append(Op(CONTAINER_ID, "Docker", "Create container", resolved.container_name, "create",
                       _up_action(new_hash), repo_dep + tuple(o.id for o in ops)))
     elif recorded != new_hash or build_needed:
+        why = "settings changed" if created_by_app(ctx) else "replaces a container not created by tfc-asdev"
         ops.append(Op(CONTAINER_ID, "Docker", "Recreate container",
-                      f"{resolved.container_name} (settings changed)", "recreate",
+                      f"{resolved.container_name} ({why})", "recreate",
                       _up_action(new_hash), repo_dep + tuple(o.id for o in ops), destructive=True))
     return ops
 

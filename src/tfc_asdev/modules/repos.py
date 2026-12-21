@@ -27,15 +27,30 @@ def clone_cmd(repo: Repo, target: str, platform: str | None) -> list[str]:
 def plan(ctx: Context, earlier: list[Op]) -> list[Op]:
     ops = []
     deps = tuple(op.id for op in earlier if op.id == "folders")
+    from tfc_asdev.clones import normalize_url, read_clone
+
     for repo in ctx.resolved.enabled_repos:
         target = ctx.resolved.repo_path(repo)
         if (target / ".git").exists():
+            clone = read_clone(ctx.runner, target)
+            if clone and clone.remote and normalize_url(clone.remote) != normalize_url(repo.url):
+                ops.append(Op(op_id(repo), "Workspace", repo.id, f"{repo.folder} holds {clone.remote}", "create",
+                              _conflict_action(repo, clone.remote), deps))
             continue
         ops.append(Op(op_id(repo), "Workspace", repo.id,
                       f"{repo.folder} · {repo.branch_for(ctx.resolved.platform)}"
                       + (" · with submodules" if repo.submodules else ""),
                       "create", _clone_action(repo), deps))
     return ops
+
+
+def _conflict_action(repo: Repo, remote: str):
+    def action(a: ApplyContext) -> None:
+        a.fail(FriendlyError("Folder holds another repository",
+                             f"{repo.folder} is a clone of {remote}. Choose another folder for {repo.id} "
+                             "or move that clone away, then retry."))
+
+    return action
 
 
 def _clone_action(repo: Repo):
