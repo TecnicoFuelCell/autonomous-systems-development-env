@@ -43,7 +43,7 @@ def list_branches(runner, url: str) -> tuple[list[str], str]:
         parts = line.split("\trefs/heads/", 1)
         if len(parts) == 2:
             names.append(parts[1].strip())
-    return sorted(names, key=lambda b: (b not in ("main", "master", "jetson", "desktop"), b.lower())), ""
+    return sorted(names, key=lambda b: (b not in ("main", "master"), b.lower())), ""
 
 
 def plan(ctx: Context, earlier: list[Op]) -> list[Op]:

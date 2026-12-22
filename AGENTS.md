@@ -15,8 +15,9 @@ changes.
 Design and visual direction approved (see "Visual direction" in the design
 doc and `design/design-brief.json`). Core and the `tfc` CLI are implemented
 (`src/tfc_asdev/`, tests in `tests/`). The compose split is committed on local
-branches `feat/tfc-asdev-jetson` / `feat/tfc-asdev-desktop` of
-`autonomous-systems-docker` (not pushed). The GUI (`src/tfc_asdev/gui/`) has
+branch `main` of `autonomous-systems-docker` (staged for the user's review,
+not pushed): `Dockerfile.x86` / `Dockerfile.arm`, `compose.x86.yaml` /
+`compose.arm.yaml`. The GUI (`src/tfc_asdev/gui/`) has
 the start screen, wizard, Review & apply with build view, and management pages.
 See "Not done yet" in the design doc for the remaining work.
 
@@ -48,7 +49,9 @@ See "Not done yet" in the design doc for the remaining work.
 ## Key decisions
 
 - Single user, no root. Everything lives in the user's home (XDG paths).
-- Target: Ubuntu 24.04 with an NVIDIA GPU, desktop x86_64 or Jetson aarch64
+- `platform` is the CPU architecture: `x86` or `arm` (old `desktop`/`jetson`
+  values are mapped). The docker repo is cloned on `main` for both.
+- Target: Ubuntu 24.04 with an NVIDIA GPU, x86_64 PCs or arm64 (Jetson, other)
   (JetPack 7+).
 - The JSON config is the only source of truth. No configuration through
   environment variables; the app writes fully resolved compose overrides.
@@ -61,8 +64,9 @@ See "Not done yet" in the design doc for the remaining work.
 - Existing clones in the repositories folder are detected by remote URL and
   used as they are (`clones.py`); containers not created by tfc-asdev are
   flagged. The image is built locally (no registry pull yet).
-- The compose split is done in `autonomous-systems-docker` itself, on both
-  the `jetson` and `desktop` branches.
+- `autonomous-systems-docker` has a single `main` branch (`Dockerfile.x86`,
+  `Dockerfile.arm`, compose overlays per architecture); `jetson` and `desktop`
+  are frozen.
 - Config stores only values that differ from the recommended defaults; a
   `null` value removes a recommended key (e.g. a folder the user removed).
 - Every change is planned, shown in Review, then applied. Anything the app
@@ -79,8 +83,8 @@ See "Not done yet" in the design doc for the remaining work.
 
 This folder sits next to the related repos in the parent workspace:
 
-- `../autonomous-systems-docker` (branches `jetson` / `desktop`; the
-  `jetson` bash CLI and `jetson-setup/` that this app replaces/reuses ideas from)
+- `../autonomous-systems-docker` (branch `main` with `Dockerfile.x86` /
+  `Dockerfile.arm`; the `jetson` wrapper and legacy `jetson-setup/`)
 - `../autonomous-systems-vehicle`, `../autonomous-systems-core`,
   `../autonomous-systems-io`, `../autonomous-systems-simulation`
 - `../Fluent-Qt` (FluentQt source; agent skill at

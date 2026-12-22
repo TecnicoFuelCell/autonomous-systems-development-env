@@ -13,7 +13,7 @@ from typing import Sequence
 from tfc_asdev.platform import PlatformInfo
 from tfc_asdev.runner import Result, Runner
 
-DEMO_PLATFORM = PlatformInfo("desktop", "x86_64", "NVIDIA GeForce RTX 3060", "Desktop (x86_64)")
+DEMO_PLATFORM = PlatformInfo("x86", "x86_64", "NVIDIA GeForce RTX 3060", "x86 (x86_64)")
 
 BUILD_STEPS = [
     "FROM docker.io/library/ubuntu:24.04",
@@ -102,7 +102,7 @@ class DemoRunner(Runner):
             if self.fail == "ssh" and c[-1].endswith("autonomous-systems-io.git"):
                 return Result(128, "", "git@github.com: Permission denied (publickey).")
             if c[-1].endswith("autonomous-systems-docker.git"):
-                names = ["jetson", "desktop", "feat/tfc-asdev-jetson", "feat/tfc-asdev-desktop", "feat/sensor-fusion"]
+                names = ["main", "jetson", "desktop", "feat/sensor-fusion"]
             else:
                 names = ["main", "feat/sensor-fusion", "feat/gps-velocity", "fix/joystick-pedal-current-conflict",
                          "refactor/package-reorganization"]
@@ -170,7 +170,7 @@ class DemoRunner(Runner):
         self.remotes[str(target)] = c[-2]
         self.branches[str(target)] = c[c.index("--branch") + 1] if "--branch" in c else "main"
         if name == "autonomous-systems-docker":
-            for f in ("compose.yaml", "compose.desktop.yaml", "compose.jetson.yaml"):
+            for f in ("compose.yaml", "compose.x86.yaml", "compose.arm.yaml"):
                 (target / f).write_text("services: {}\n")
         if "--recurse-submodules" in c:
             if name == "autonomous-systems-simulation":
@@ -203,6 +203,6 @@ class DemoRunner(Runner):
                 return 1
             on_line(f"#{num} DONE {3.1 * i:.1f}s")
         on_line("#20 exporting to image")
-        on_line("#20 naming to docker.io/library/tfc-ros2-jazzy:desktop done")
+        on_line("#20 naming to docker.io/library/tfc-ros2-jazzy:x86 done")
         self.image_built = True
         return 0

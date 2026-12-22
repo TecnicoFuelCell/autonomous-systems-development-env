@@ -99,6 +99,31 @@ def test_cli_config_set_reset_export_import(home, tmp_path, capsys):
     assert saved["container"]["default_enter"] == "simulation"
 
 
+def test_detect_architecture(tmp_path):
+    from tfc_asdev import platform
+    r = FakeRunner().on(["nvidia-smi"], Result(0, "NVIDIA GH200 480GB\n"))
+    tegra = tmp_path / "nv_tegra_release"
+    info = platform.detect(r, machine="aarch64", tegra_release=tegra)
+    assert (info.platform, info.jetson, info.gpu) == ("arm", False, "NVIDIA GH200 480GB")
+    tegra.write_text("R38")
+    info = platform.detect(r, machine="aarch64", tegra_release=tegra)
+    assert (info.platform, info.jetson, info.label) == ("arm", True, "arm64 (Jetson)")
+    info = platform.detect(FakeRunner(available=set()), machine="x86_64", tegra_release=tegra)
+    assert (info.platform, info.gpu) == ("x86", None)
+    assert platform.detect(r, machine="riscv64").platform is None
+
+
+def test_arm_without_gpu_fails_the_check(ctx):
+    from tfc_asdev.platform import PlatformInfo
+    r = FakeRunner().on(["docker", "info"], Result(0, '{"nvidia":{}}'))
+    results = {c.id: c for c in checks.run_checks(r, ErrorCatalog.load(), PlatformInfo("arm", "aarch64", None, "arm64"),
+                                                  ctx.resolved.enabled_repos)}
+    assert results["platform"].status == "failed"
+    jetson = PlatformInfo("arm", "aarch64", None, "arm64 (Jetson)", jetson=True)
+    results = {c.id: c for c in checks.run_checks(r, ErrorCatalog.load(), jetson, ctx.resolved.enabled_repos)}
+    assert results["platform"].status == "done"
+
+
 def test_container_status_ignores_other_objects_and_ownership(ctx):
     from tfc_asdev.modules import docker
     r = FakeRunner().on(["docker", "inspect", "--type", "container"], Result(0, "running\n"))

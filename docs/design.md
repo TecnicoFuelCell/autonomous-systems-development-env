@@ -2,7 +2,8 @@
 
 Development environment installer and manager for the TecnicoFuelCell
 autonomous-systems repositories, for individual users on Linux machines with an
-NVIDIA GPU (desktop x86_64 or Jetson aarch64 with JetPack 7+).
+NVIDIA GPU: x86_64 PCs, or arm64 machines (Jetson with JetPack 7+ and other
+NVIDIA arm64 systems).
 
 Status: design and visual direction approved; core, `tfc` CLI and GUI
 implemented; compose split done on local branches in
@@ -79,7 +80,8 @@ The `implementation_spec` in the brief is the visual contract for GUI work.
 
 | Topic | Decision |
 |---|---|
-| Docker repo compose layout | Changed in `autonomous-systems-docker` itself (both `jetson` and `desktop` branches) as part of this work. |
+| Docker repo layout | One `main` branch in `autonomous-systems-docker` with `Dockerfile.x86` and `Dockerfile.arm`; `jetson` and `desktop` branches frozen. ZED/Argus/nvcam leftovers removed. |
+| Architecture | `platform` is the CPU architecture: `x86` or `arm` (old values `desktop`/`jetson` still accepted). |
 | Image source | Build locally only for the first version. Pulling a prebuilt image from a registry may come later. |
 | Existing clones / containers | Clones already in the repositories folder are detected by their remote URL (even under another folder name, which is then adopted) and used as they are: never cloned again, branch never switched. A folder holding a different repository is reported. Containers not created by tfc-asdev are flagged and replaced only through Review & apply. |
 | Visual design | Three full-window concepts and a user choice before building the real UI. |
@@ -94,9 +96,8 @@ Every value below can be overridden by the user.
 
 - Root folder: `~/tfc-autonomous`, with `repositories/` and `data/`
   (`data/logs`, `data/rosbags`, `data/models`).
-- Branches: `main` for vehicle, core, io and simulation; `jetson` or `desktop`
-  for the docker repo depending on the detected platform.
-- Container: `tfc-autonomous`; image `tfc-ros2-jazzy:<platform>`.
+- Branches: `main` for every repository, including the docker repo.
+- Container: `tfc-autonomous`; image `tfc-ros2-jazzy:<x86|arm>`.
 - Mounts: `repositories/` at `/workspace`, `data/*` at `/data/*`.
 - Default `tfc enter` target: the `vehicle` repo.
 - Desktop launcher terminal: `x-terminal-emulator`, falling back to
@@ -119,8 +120,8 @@ Each entry has:
   `docker`). This is the name for `tfc enter <id>`.
 - `name`: display name.
 - `url`: SSH clone URL.
-- `branch`: default branch, either one value or per platform
-  (`{"jetson": "jetson", "desktop": "desktop"}`).
+- `branch`: default branch, either one value or per architecture
+  (`{"x86": "...", "arm": "..."}`); today every repo uses `main`.
 - `folder`: folder name under the code folder.
 - `submodules`: whether to initialize submodules.
 - `workspace`: ROS workspace path inside the repo (`.` for vehicle,
@@ -148,7 +149,7 @@ Each entry has:
       "id": "docker",
       "name": "Docker",
       "url": "git@github.com:TecnicoFuelCell/autonomous-systems-docker.git",
-      "branch": { "jetson": "jetson", "desktop": "desktop" },
+      "branch": "main",
       "folder": "autonomous-systems-docker",
       "submodules": false,
       "workspace": ".",
@@ -166,7 +167,7 @@ Initial catalog contents:
 
 | Repo | Notes |
 |---|---|
-| `autonomous-systems-docker` | Runtime environment (Dockerfile, compose). Branch `jetson` for Jetson, `desktop` for x86_64 desktop. May be merged into one branch later. |
+| `autonomous-systems-docker` | Runtime environment: `Dockerfile.x86`, `Dockerfile.arm` and compose files, all on `main`. |
 | `autonomous-systems-vehicle` | Submodule `core`. ROS workspace at repo root. |
 | `autonomous-systems-core` | Submodule `io`. |
 | `autonomous-systems-io` | |
@@ -201,7 +202,7 @@ without a GUI), then the GUI on top.
    done silently.
 2. **Folders**: create the configured folder layout.
 3. **Repositories**: clone with submodules, pick branch, show status, pull.
-4. **Docker image**: select the platform branch/overlay, build the image.
+4. **Docker image**: select the architecture overlay, build the image.
 5. **Container**: the single compose project and container.
 6. **Shell integration**: `tfc` on PATH via `~/.local/bin`, a marked managed
    block in `~/.bashrc` for aliases. Disabling removes the block.
@@ -213,13 +214,16 @@ state; named directories that reference each other (`${root}/repositories`);
 compute a plan, show it, then apply; `present`/`absent` state so turning a
 feature off removes what was created; atomic file writes.
 
-### Platform detection
+### Architecture detection
 
-- Jetson: `aarch64` and `/etc/nv_tegra_release` exists (JetPack 7+, Ubuntu 24.04).
-- Desktop: `x86_64` and `nvidia-smi` works.
-- The user can override the detected platform.
-- JetPack/CUDA differences should only affect the Dockerfile and build args
-  (for example the PyTorch CUDA tag, already a build arg `TORCH_CUDA` on desktop).
+- `x86`: `x86_64`; `nvidia-smi` must report a GPU.
+- `arm`: `aarch64`. On a Jetson (`/etc/nv_tegra_release` exists, JetPack 7+)
+  the GPU check passes without `nvidia-smi`; other arm64 machines need
+  `nvidia-smi` to report a GPU.
+- The user can override the detected architecture. Old config values
+  `desktop`/`jetson` are read as `x86`/`arm`.
+- CUDA/JetPack differences only affect the Dockerfiles and build args (for
+  example the PyTorch CUDA tag `TORCH_CUDA` in `Dockerfile.x86`).
 
 ## No environment variables
 
@@ -241,13 +245,13 @@ truth and the app writes fully resolved files from it.
 
 ## Compose layout
 
-Committed in `autonomous-systems-docker`, identical on both branches:
+Committed in `autonomous-systems-docker` on `main`:
 
-- `compose.yaml`: shared base (`runtime: nvidia`, host network, X11, `/dev`,
-  D-Bus, udev, the fixed container mounts).
-- `compose.jetson.yaml`: Jetson-only mounts/devices (nvcam, Argus, ZED X daemon,
-  `/dev/video*`, `/dev/dri`).
-- `compose.desktop.yaml`: desktop-only changes (nearly empty).
+- `compose.yaml`: shared base (`runtime: nvidia`, privileged, host network, X11,
+  `/dev` bind mount so cameras and other devices are reachable, D-Bus, udev,
+  the fixed container mounts).
+- `compose.x86.yaml` / `compose.arm.yaml`: only set `build.dockerfile` to
+  `Dockerfile.x86` / `Dockerfile.arm`.
 
 Generated by the app (not committed): `~/.config/tfc-asdev/compose.yaml` with
 project `name`, `container_name`, `image`, volumes and `working_dir`. Compose
@@ -255,16 +259,17 @@ merges volumes by container path, so this override replaces the base
 `/workspace` mount.
 
 ```bash
-docker compose -p tfc-autonomous -f compose.yaml -f compose.<platform>.yaml \
+docker compose -p tfc-autonomous -f compose.yaml -f compose.<x86|arm>.yaml \
   -f ~/.config/tfc-asdev/compose.yaml <command>
 ```
 
-When the branches are merged later, each platform overlay can set
-`build.dockerfile: Dockerfile.<platform>`, so only the Dockerfile differs.
+If a hardware-specific extra is ever needed again (e.g. Argus for a CSI camera
+on a Jetson), it becomes an optional overlay that tfc-asdev adds only on that
+hardware.
 
 ## Container
 
-One image per platform and one container. Settings: container name, list of
+One image per architecture and one container. Settings: container name, list of
 mounts (host folder, container path, read-only), which host folder is mounted at
 `/workspace`, and the default `tfc enter` target.
 
@@ -610,14 +615,18 @@ output.
 
 ## Changes in autonomous-systems-docker
 
-Done on local branches `feat/tfc-asdev-jetson` (from `jetson`) and
-`feat/tfc-asdev-desktop` (from `desktop`), one commit each, not pushed yet:
+A single `main` branch (prepared locally, staged for review, not pushed),
+based on `jetson` plus the compose split:
 
-- `compose.yaml` + `compose.jetson.yaml` / `compose.desktop.yaml`, without
-  `${...}` interpolation; `docker-compose.yml` removed. Service name
-  `tfc-autonomous` (matches `compose_service` in `repos.json`).
+- `Dockerfile.x86` (from `desktop`) and `Dockerfile.arm` (from `jetson`).
+- `compose.yaml` + `compose.x86.yaml` / `compose.arm.yaml`, without `${...}`
+  interpolation; `docker-compose.yml` removed. Service name `tfc-autonomous`
+  (matches `compose_service` in `repos.json`).
+- ZED X daemon, Argus and nvcam mounts and fixed `/dev/video*` / `/dev/dri`
+  devices removed (no code uses them; privileged + `/dev` cover devices).
 - `.bashrc.example` writes logs to `/data/logs`.
 - `jetson` is a thin wrapper mapping the old commands to `tfc`.
-- README, CI, `.gitattributes` identical on both branches; only the
-  `Dockerfile` differs (plus the legacy `jetson-setup/` on `jetson`).
-- CI checks that the compose files merge and contain no `$` variables.
+- CI builds both architectures on `main` and checks the compose files merge and
+  contain no `$` variables. `jetson` and `desktop` branches are frozen.
+- The earlier local branches `feat/tfc-asdev-jetson` / `feat/tfc-asdev-desktop`
+  are superseded.

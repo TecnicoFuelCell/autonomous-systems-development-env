@@ -12,7 +12,7 @@ from tfc_asdev.platform import PlatformInfo
 from tfc_asdev.runner import FakeRunner, Result
 from tfc_asdev.state import State
 
-DESKTOP = PlatformInfo("desktop", "x86_64", "NVIDIA GeForce RTX 3060", "Desktop (x86_64)")
+DESKTOP = PlatformInfo("x86", "x86_64", "NVIDIA GeForce RTX 3060", "x86 (x86_64)")
 
 
 @pytest.fixture

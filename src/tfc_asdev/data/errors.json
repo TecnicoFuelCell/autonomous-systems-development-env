@@ -57,7 +57,7 @@
       "id": "compose-missing",
       "pattern": "no compose\\.yaml in",
       "title": "Docker repository is out of date",
-      "fix": "Pull the latest autonomous-systems-docker (it needs compose.yaml), then retry."
+      "fix": "autonomous-systems-docker must be on its main branch (git checkout main && git pull in that folder), then retry."
     },
     {
       "id": "container-name-conflict",

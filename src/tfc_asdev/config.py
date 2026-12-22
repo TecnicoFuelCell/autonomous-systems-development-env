@@ -22,7 +22,8 @@ from tfc_asdev.catalog import Repo, effective_repos, load_catalog
 from tfc_asdev.paths import AppPaths, read_text, write_text_atomic
 
 SCHEMA_VERSION = 1
-PLATFORMS = ("jetson", "desktop")
+PLATFORMS = ("x86", "arm")
+LEGACY_PLATFORMS = {"desktop": "x86", "jetson": "arm"}  # names used before the single main branch
 THEMES = ("light", "dark", "system")
 TEXT_SCALES = (0.9, 1.0, 1.15, 1.3)
 
@@ -305,7 +306,7 @@ def resolve(effective: dict[str, Any], home: Path, detected_platform: str | None
     if "code" not in layout:
         layout.setdefault("code", home / "tfc-autonomous" / "repositories")
 
-    platform = effective.get("platform", "auto")
+    platform = LEGACY_PLATFORMS.get(effective.get("platform", "auto"), effective.get("platform", "auto"))
     if platform == "auto":
         platform = detected_platform
 
@@ -450,10 +451,10 @@ def validate(resolved: Resolved, issues: list[Issue] | None = None) -> list[Issu
     if ui.get("text_scale") not in TEXT_SCALES:
         out.append(Issue("ui.text_scale", "Choose 90%, 100%, 115% or 130%"))
 
-    if eff.get("platform", "auto") not in ("auto",) + PLATFORMS:
-        out.append(Issue("platform", "Choose auto, jetson or desktop"))
+    if eff.get("platform", "auto") not in ("auto",) + PLATFORMS + tuple(LEGACY_PLATFORMS):
+        out.append(Issue("platform", "Choose auto, x86 or arm"))
     elif resolved.platform is None:
-        out.append(Issue("platform", "Could not detect the platform; choose jetson or desktop", "warning"))
+        out.append(Issue("platform", "Could not detect the architecture; choose x86 or arm", "warning"))
 
     if not NAME_RE.match(resolved.container_name):
         out.append(Issue("container.name", CONTAINER_NAME_HINT))

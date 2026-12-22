@@ -1,8 +1,8 @@
 # tfc-asdev
 
 Development environment installer and manager for the TecnicoFuelCell
-autonomous-systems repositories, for Linux machines with an NVIDIA GPU (desktop
-or Jetson with JetPack 7+).
+autonomous-systems repositories, for Linux machines with an NVIDIA GPU: x86_64
+PCs or arm64 machines (Jetson with JetPack 7+ and other NVIDIA arm64 systems).
 
 It sets up a folder layout, clones the repositories over SSH, builds the Docker
 image, creates the container and adds terminal and desktop shortcuts. Every
@@ -15,7 +15,7 @@ management pages) implemented; packaging not done yet. Design:
 
 ## Requirements
 
-- Ubuntu 24.04 (or JetPack 7+ on Jetson) with an NVIDIA GPU
+- Ubuntu 24.04 (or JetPack 7+ on Jetson) on x86_64 or arm64, with an NVIDIA GPU
 - Docker and the NVIDIA Container Toolkit
 - SSH access to the TecnicoFuelCell `autonomous-systems-*` repositories on GitHub
 

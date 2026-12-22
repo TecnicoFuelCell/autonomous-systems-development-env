@@ -13,8 +13,8 @@ def test_catalog_overrides_and_extras():
     assert by_id["vehicle"].branch == "feat/x"
     assert by_id["io"].enabled is False
     assert by_id["lanes"].extra and by_id["lanes"].name == "lanes"
-    assert by_id["docker"].branch_for("jetson") == "jetson"
-    assert by_id["docker"].branch_for("desktop") == "desktop"
+    assert by_id["docker"].branch_for("arm") == "main"
+    assert by_id["docker"].branch_for("x86") == "main"
     assert by_id["simulation"].workspace == "ros2_ws"
 
 
@@ -36,22 +36,22 @@ def test_unknown_error_falls_back_to_last_error_line():
 
 
 def test_override_has_resolved_values(home):
-    resolved, _ = cfg.resolve(cfg.effective_config({"image": {"build_args": {"TORCH_CUDA": "cu130"}}}), home, "desktop")
+    resolved, _ = cfg.resolve(cfg.effective_config({"image": {"build_args": {"TORCH_CUDA": "cu130"}}}), home, "x86")
     text = compose.render_override(resolved)
     assert 'name: "tfc-autonomous"' in text
     assert "  tfc-autonomous:" in text
-    assert 'image: "tfc-ros2-jazzy:desktop"' in text
+    assert 'image: "tfc-ros2-jazzy:x86"' in text
     assert 'target: "/workspace"' in text
     assert 'TORCH_CUDA: "cu130"' in text
     assert "${" not in text
 
 
 def test_compose_command_passes_files_explicitly(home, paths):
-    resolved, _ = cfg.resolve(cfg.effective_config({}), home, "jetson")
+    resolved, _ = cfg.resolve(cfg.effective_config({}), home, "arm")
     cmd = compose.compose_cmd(resolved, paths, "up", "-d")
     files = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-f"]
     assert files[0].endswith("compose.yaml") and "autonomous-systems-docker" in files[0]
-    assert files[1].endswith("compose.jetson.yaml")
+    assert files[1].endswith("compose.arm.yaml")
     assert files[2] == str(paths.compose_override)
     assert cmd[:4] == ["docker", "compose", "-p", "tfc-autonomous"]
     assert cmd[-2:] == ["up", "-d"]

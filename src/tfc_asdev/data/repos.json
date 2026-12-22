@@ -45,7 +45,7 @@
       "id": "docker",
       "name": "Docker",
       "url": "git@github.com:TecnicoFuelCell/autonomous-systems-docker.git",
-      "branch": { "jetson": "jetson", "desktop": "desktop" },
+      "branch": "main",
       "folder": "autonomous-systems-docker",
       "submodules": false,
       "workspace": ".",

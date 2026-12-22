@@ -459,7 +459,7 @@ class WorkspaceForm(Form):
 # Docker: platform, container, mounts
 # --------------------------------------------------------------------------
 
-PLATFORM_CHOICES = [("auto", "Automatic"), ("desktop", "Desktop (x86_64)"), ("jetson", "Jetson (aarch64)")]
+PLATFORM_CHOICES = [("auto", "Automatic"), ("x86", "x86 (x86_64)"), ("arm", "arm (arm64)")]
 
 
 class DockerForm(Form):
@@ -473,7 +473,8 @@ class DockerForm(Form):
             self.platform.addItem(f"Automatic ({detected})" if key == "auto" else text, key)
         self.platform.currentIndexChanged.connect(
             lambda i: model.set("platform", self.platform.itemData(i)) if i >= 0 else None)
-        self.platform_row = w.SettingRow("desktop", "Platform", self.platform)
+        self.platform_row = w.SettingRow("desktop", "Architecture", self.platform,
+                                         tooltip="Selects Dockerfile.x86 or Dockerfile.arm and the image tag")
         L.addWidget(self.platform_row)
 
         self.name = line_edit(width=220)
@@ -574,7 +575,8 @@ class DockerForm(Form):
 
     def refresh(self) -> None:
         m = self.model
-        idx = next((i for i, (k, _) in enumerate(PLATFORM_CHOICES) if k == m.get("platform", "auto")), 0)
+        current = cfg.LEGACY_PLATFORMS.get(m.get("platform", "auto"), m.get("platform", "auto"))
+        idx = next((i for i, (k, _) in enumerate(PLATFORM_CHOICES) if k == current), 0)
         if self.platform.currentIndex() != idx:
             self.platform.blockSignals(True)
             self.platform.setCurrentIndex(idx)

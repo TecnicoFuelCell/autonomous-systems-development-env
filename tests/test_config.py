@@ -4,7 +4,7 @@ from pathlib import Path
 from tfc_asdev import config as cfg
 
 
-def resolve(home: Path, overrides: dict | None = None, platform: str | None = "desktop"):
+def resolve(home: Path, overrides: dict | None = None, platform: str | None = "x86"):
     effective = cfg.effective_config(overrides or {})
     resolved, issues = cfg.resolve(effective, home, platform)
     return resolved, cfg.validate(resolved, issues)
@@ -16,18 +16,26 @@ def test_recommended_settings_are_valid(home):
     assert resolved.layout["root"] == home / "tfc-autonomous"
     assert resolved.layout["code"] == home / "tfc-autonomous" / "repositories"
     assert resolved.layout["logs"] == home / "tfc-autonomous" / "data" / "logs"
-    assert resolved.image == "tfc-ros2-jazzy:desktop"
+    assert resolved.image == "tfc-ros2-jazzy:x86"
     assert resolved.container_name == "tfc-autonomous"
     assert [r.id for r in resolved.enabled_repos] == ["vehicle", "core", "io", "simulation", "docker"]
     assert resolved.mounts[0].host == resolved.layout["code"]
     assert resolved.mounts[0].container == "/workspace"
 
 
-def test_image_tag_follows_platform(home):
-    resolved, _ = resolve(home, platform="jetson")
-    assert resolved.image == "tfc-ros2-jazzy:jetson"
-    resolved, _ = resolve(home, {"platform": "desktop"}, platform="jetson")
-    assert resolved.platform == "desktop"
+def test_image_tag_follows_architecture(home):
+    resolved, _ = resolve(home, platform="arm")
+    assert resolved.image == "tfc-ros2-jazzy:arm"
+    resolved, _ = resolve(home, {"platform": "x86"}, platform="arm")
+    assert resolved.platform == "x86"
+
+
+def test_old_platform_names_still_work(home):
+    resolved, issues = resolve(home, {"platform": "jetson"}, platform="x86")
+    assert resolved.platform == "arm" and resolved.image == "tfc-ros2-jazzy:arm"
+    assert not [i for i in issues if i.path == "platform"]
+    resolved, _ = resolve(home, {"platform": "desktop"}, platform="arm")
+    assert resolved.platform == "x86"
 
 
 def test_diff_stores_only_changes():
@@ -94,7 +102,7 @@ def test_layout_references_and_loops(home):
 
 
 def test_posix_home_and_single_issue_per_folder():
-    resolved, issues = cfg.resolve(cfg.effective_config({}), Path("/home/u"), "jetson")
+    resolved, issues = cfg.resolve(cfg.effective_config({}), Path("/home/u"), "arm")
     assert cfg.errors_only(issues) == []
     assert len(resolved.mounts) == 3
     _, issues = cfg.resolve_layout({"root": "relative", "code": "${root}/c", "data": "${root}/d"}, Path("/home/u"))
@@ -122,7 +130,7 @@ def test_removing_a_recommended_folder_is_remembered(paths):
     assert overrides["layout"] == {"rosbags": None}
     reloaded = cfg.effective_config(cfg.load_overrides(paths))
     assert "rosbags" not in reloaded["layout"]
-    resolved, issues = cfg.resolve(reloaded, paths.home, "desktop")
+    resolved, issues = cfg.resolve(reloaded, paths.home, "x86")
     assert cfg.errors_only(cfg.validate(resolved, issues)) == []
 
 
@@ -161,13 +169,13 @@ def test_container_path_for(home):
 
 
 def test_export_is_portable_and_import_round_trips(home):
-    overrides = {"platform": "jetson", "layout": {"root": str(home / "work")}, "ui": {"theme": "dark"}}
-    exported = cfg.export_config(overrides, home, platform="desktop", hostname="pc")
+    overrides = {"platform": "arm", "layout": {"root": str(home / "work")}, "ui": {"theme": "dark"}}
+    exported = cfg.export_config(overrides, home, platform="x86", hostname="pc")
     assert exported["kind"] == "tfc-asdev-config"
     assert exported["config"]["layout"]["root"] == "~/work"
     assert "platform" not in exported["config"]
     with_machine = cfg.export_config(overrides, home, machine=True)
-    assert with_machine["config"]["platform"] == "jetson"
+    assert with_machine["config"]["platform"] == "arm"
     imported, issues = cfg.import_config(exported)
     assert not issues
     assert imported == {"layout": {"root": "~/work"}, "ui": {"theme": "dark"}}

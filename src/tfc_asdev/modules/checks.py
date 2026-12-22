@@ -28,13 +28,13 @@ def run_checks(runner: Runner, errors: ErrorCatalog, platform: PlatformInfo, rep
     checks: list[Check] = []
 
     if platform.platform is None:
-        checks.append(_fail("platform", "Platform", FriendlyError(
-            "Unsupported machine", f"Needs a Jetson or an x86_64 desktop; this is {platform.arch}.")))
-    elif platform.platform == "desktop" and platform.gpu is None:
-        checks.append(_fail("platform", f"Platform: {platform.label}", FriendlyError(
+        checks.append(_fail("platform", "Architecture", FriendlyError(
+            "Unsupported machine", f"Needs an x86_64 or arm64 machine with an NVIDIA GPU; this is {platform.arch}.")))
+    elif platform.gpu is None and not platform.jetson:
+        checks.append(_fail("platform", f"Architecture: {platform.label}", FriendlyError(
             "No NVIDIA GPU found", "nvidia-smi did not report a GPU. Install the NVIDIA driver, then check again.")))
     else:
-        checks.append(Check("platform", f"Platform: {platform.label}", "done"))
+        checks.append(Check("platform", f"Architecture: {platform.label}", "done"))
 
     if not runner.which("docker"):
         checks.append(_fail("docker", "Docker", FriendlyError(
