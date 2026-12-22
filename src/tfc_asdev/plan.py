@@ -12,6 +12,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from enum import Enum
+from pathlib import Path
 from typing import Callable, Protocol
 
 from tfc_asdev.config import Resolved
@@ -127,8 +128,89 @@ def _blocked_by(op: Op, failed: set[str], by_id: dict[str, Op]) -> bool:
     return False
 
 
-def apply(ops: list[Op], ctx: Context, listener: Listener | None = None) -> list[OpResult]:
-    listener = listener or NullListener()
+class ApplyBusy(Exception):
+    """Another apply (this app or `tfc apply`) is running."""
+
+    def __init__(self, owner: str):
+        super().__init__(owner)
+        self.error = FriendlyError("Another apply is running",
+                                   f"{owner} is applying changes. Wait for it to finish, then retry.", id="busy")
+
+
+@dataclass
+class Recovery:
+    """What was cleaned up after a run that was interrupted (app closed, power loss)."""
+
+    op_title: str | None
+    removed: list[str]
+
+
+def recover_interrupted(ctx: Context) -> Recovery | None:
+    """Clean leftovers of an interrupted run. Call while holding the run lock."""
+    import shutil
+
+    from tfc_asdev import activity
+
+    removed = []
+    code = ctx.resolved.code_dir
+    if code.is_dir():
+        for partial in code.glob(".*.tfc-partial"):
+            shutil.rmtree(partial, ignore_errors=True)
+            removed.append(str(partial))
+    run = ctx.state.data.pop("run", None)
+    if run is None and not removed:
+        return None
+    if run and run.get("log"):
+        activity.finish_run(Path(run["log"]), interrupted=True)
+    ctx.state.save(ctx.paths)
+    return Recovery(run.get("title") if run else None, removed)
+
+
+def check_interrupted(ctx: Context) -> tuple[Recovery | None, str | None]:
+    """At startup: (recovery done, owner of a run in progress elsewhere)."""
+    from tfc_asdev.runlock import LockBusy, RunLock
+
+    lock = RunLock(ctx.paths)
+    try:
+        lock.acquire("startup check")
+    except LockBusy as busy:
+        return None, busy.owner
+    try:
+        ctx.state = State.load(ctx.paths)
+        return recover_interrupted(ctx), None
+    finally:
+        lock.release()
+
+
+def apply(ops: list[Op], ctx: Context, listener: Listener | None = None, kind: str = "apply") -> list[OpResult]:
+    """Run ops in order under the run lock, journaling progress so an interruption is recoverable."""
+    from tfc_asdev import activity
+    from tfc_asdev.runlock import LockBusy, RunLock
+
+    lock = RunLock(ctx.paths)
+    try:
+        lock.acquire(f"tfc-asdev {kind}")
+    except LockBusy as busy:
+        raise ApplyBusy(busy.owner) from None
+    try:
+        ctx.state = State.load(ctx.paths)  # another process may have applied since planning
+        recover_interrupted(ctx)
+        log = activity.start_run(ctx.paths, ops, kind)
+        run = {"log": str(log), "title": None}
+        ctx.state.data["run"] = run
+        ctx.state.save(ctx.paths)
+        results = _run_ops(ops, ctx, listener or NullListener(), run, log)
+        activity.finish_run(log, results=results)
+        ctx.state.data.pop("run", None)
+        ctx.state.save(ctx.paths)
+        return results
+    finally:
+        lock.release()
+
+
+def _run_ops(ops: list[Op], ctx: Context, listener: Listener, run: dict, log) -> list[OpResult]:
+    from tfc_asdev import activity
+
     ctx.runner.reset_cancel()
     by_id = {op.id: op for op in ops}
     results: list[OpResult] = []
@@ -142,6 +224,8 @@ def apply(ops: list[Op], ctx: Context, listener: Listener | None = None) -> list
             listener.on_finish(result)
             continue
         result = OpResult(op, Status.RUNNING)
+        run["title"] = op.title
+        ctx.state.save(ctx.paths)
         listener.on_start(op)
         start = time.monotonic()
         actx = ApplyContext(ctx, listener, op, result)
@@ -158,8 +242,10 @@ def apply(ops: list[Op], ctx: Context, listener: Listener | None = None) -> list
             result.error = FriendlyError(title=f"{op.title} failed", fix=str(exc) or type(exc).__name__,
                                          id="unexpected")
         result.duration = time.monotonic() - start
+        run["title"] = None
         ctx.state.save(ctx.paths)
         results.append(result)
+        activity.update_run(log, results + [OpResult(o, Status.WAITING) for o in ops[len(results):]])
         listener.on_finish(result)
         if result.status == Status.FAILED:
             failed.add(op.id)

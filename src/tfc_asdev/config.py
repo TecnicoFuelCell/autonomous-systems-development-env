@@ -353,7 +353,7 @@ FOLDER_INFO = {
     "root": "Everything tfc-asdev creates goes inside this folder.",
     "code": "Repositories are cloned here. Required.",
     "data": "Data shared with the container: logs, rosbags and more.",
-    "logs": "Logs from pipeline_with_logs and car_with_logs.",
+    "logs": "Logs written by programs running in the container.",
     "rosbags": "Recorded rosbags.",
     "models": "Model weights (YOLO, depth models, ...).",
 }

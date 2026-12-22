@@ -107,6 +107,61 @@ def test_first_run_end_to_end(app, home):
     win.close()
 
 
+def test_running_apply_stays_visible_and_is_the_only_one(app, home):
+    from tfc_asdev.gui.window import MainWindow
+    from tfc_asdev.state import State
+
+    m = make_model(home)
+    m.save()
+    win = MainWindow(m, demo=True)
+    win.show()
+    manage = win.manage
+    manage._open_review()
+    assert wait_until(lambda: manage.review.state == "ready")
+    manage._review_primary()
+    assert wait_until(lambda: "docker:build" in manage.review.started, 60)
+    # No event processing below until the stop: the run cannot finish meanwhile.
+    manage.nav.select("workspace")
+    assert win.run_indicator.isVisible() and manage.pending_box.isVisible()
+    assert not manage.docker_rebuild.isEnabled() and not manage.dashboard.rebuild.isEnabled()
+    ops = list(manage.review.ops)
+    manage._rebuild()
+    assert manage.review.ops == ops and manage.review.state == "running"
+    assert manage.stack.currentWidget() is manage.review_page
+    win.show_wizard(0)
+    assert win.wizard is None
+
+    win.close()  # asks first
+    assert win.isVisible()
+    win._close_when_idle = True
+    m.run.view.stop()
+    assert wait_until(lambda: not win.isVisible(), 30)
+    assert manage.review.state == "failed" and "run" not in State.load(m.paths).data
+
+
+def test_overlays_keep_an_arrow_cursor_when_the_frame_leaves_a_resize_cursor(app, home):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QWidget
+
+    from tfc_asdev.gui.window import MainWindow
+
+    win = MainWindow(make_model(home), demo=True)
+    win.show()
+    win.setCursor(Qt.SizeHorCursor)  # what the frame leaves behind after a missed leave event
+    dialog = fluentqt.ContentDialog(win)
+    dialog.setTitle("Test")
+    dialog.open()
+    palette = fluentqt.CommandPalette(win)
+    pump(100)
+    assert dialog.cursor().shape() == Qt.ArrowCursor
+    assert palette.cursor().shape() == Qt.ArrowCursor
+    for zone in win.findChildren(QWidget):
+        if zone.objectName().startswith("fluentWindowResizeHitZone"):
+            assert zone.cursor().shape() != Qt.ArrowCursor
+    dialog.close()
+    win.close()
+
+
 def test_failed_build_offers_retry(app, home):
     from tfc_asdev.gui.window import MainWindow
 

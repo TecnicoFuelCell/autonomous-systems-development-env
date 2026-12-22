@@ -19,7 +19,8 @@ from tfc_asdev.gui.pages.review import ReviewApplyView
 from tfc_asdev.gui.terminal import open_terminal
 from tfc_asdev.gui.workers import run_async
 from tfc_asdev.modules import docker as docker_mod
-from tfc_asdev.plan import Op
+from tfc_asdev.plan import ApplyBusy, Op
+from tfc_asdev.runlock import LockBusy, RunLock
 
 NAV = [
     ("dashboard", "dashboard", "Dashboard", None),
@@ -137,6 +138,10 @@ class Dashboard(w.Page):
     def __init__(self, model: SetupModel, parent=None):
         super().__init__("Dashboard", parent)
         self.model = model
+        self._state: str | None = None
+        self._busy = False
+        self.notice = QVBoxLayout()
+        self.add(self.notice)
         self.banner = QVBoxLayout()
         self.add(self.banner)
 
@@ -184,6 +189,7 @@ class Dashboard(w.Page):
             self.open_menu.addAction(action)
         ctx = m.context()
         self._set_actions(None)
+        self._show_notice()
         self.status_icon.set_status("running")
         self.status_text.setText("Checking…")
 
@@ -211,14 +217,38 @@ class Dashboard(w.Page):
         for run in runs:
             self.activity_card.add_row(activity_row(run))
 
+    def set_busy(self, busy: bool) -> None:
+        """While an apply runs, actions that change the image or container wait."""
+        self._busy = busy
+        self._set_actions(self._state)
+        self._show_notice()
+
+    def _show_notice(self) -> None:
+        w.clear_layout(self.notice)
+        m = self.model
+        if m.applying:
+            return
+        owner = RunLock(m.paths).held_elsewhere()
+        if owner:
+            err = ApplyBusy(owner).error
+            self.notice.addWidget(w.info_bar(w.SEV_INFO, err.title, err.fix))
+        elif m.recovery is not None:
+            during = f" during {m.recovery.op_title}" if m.recovery.op_title else ""
+            action = w.button("Review & apply", style=w.ACCENT, on_click=self.apply_requested.emit)
+            self.notice.addWidget(w.info_bar(w.SEV_WARNING, f"Last apply stopped{during}",
+                                             "Nothing was left half-done.", action))
+
     def _set_actions(self, state: str | None) -> None:
         """state: None (checking), missing, foreign, running, stopped."""
+        self._state = state
         ours = state in ("running", "stopped")
         self.create.setVisible(state == "missing")
+        self.create.setEnabled(not self._busy)
         for b in (self.enter, self.open_in, self.start_stop):
             b.setVisible(state not in ("missing", "foreign"))
             b.setEnabled(ours)
-        self.rebuild.setEnabled(state is not None)
+        self.start_stop.setEnabled(ours and not self._busy)
+        self.rebuild.setEnabled(state is not None and not self._busy)
         if state == "running":
             self.start_stop.setText("Stop")
             self.start_stop.setIconGlyph(w.glyph("stop"), 16)
@@ -277,14 +307,25 @@ class Dashboard(w.Page):
         self.status_icon.set_status("running")
 
         def work():
-            lines: list[str] = []
-            code = ctx.runner.stream(compose.compose_cmd(ctx.resolved, ctx.paths, *args), lines.append)
-            return code, lines
+            lock = RunLock(ctx.paths)
+            try:
+                lock.acquire(f"tfc-asdev container {args[0]}")
+            except LockBusy as busy:
+                return None, [busy.owner]
+            try:
+                lines: list[str] = []
+                code = ctx.runner.stream(compose.compose_cmd(ctx.resolved, ctx.paths, *args), lines.append)
+                return code, lines
+            finally:
+                lock.release()
 
         def done(result):
             code, lines = result
             self.start_stop.setEnabled(True)
-            if code != 0:
+            if code is None:
+                err = ApplyBusy(lines[0]).error
+                self._sticky = (w.SEV_WARNING, err.title, err.fix)
+            elif code != 0:
                 err = m.errors_catalog.describe(f"docker compose {args[0]}", "\n".join(lines))
                 self._sticky = (w.SEV_ERROR, err.title, err.fix)
             else:
@@ -300,9 +341,17 @@ class Dashboard(w.Page):
             self._message((w.SEV_INFO, "Open a terminal", problem))
 
 
+def run_title(run: activity.Run) -> str:
+    if run.status == "interrupted":
+        return "Apply interrupted"
+    if run.status == "running":
+        return "Applying changes"
+    return "Applied changes" if run.kind == "apply" else run.kind.capitalize()
+
+
 def activity_row(run: activity.Run) -> QWidget:
     counts = ", ".join(f"{v} {k}" for k, v in run.counts.items())
-    row = w.ElidedRow(run.status, "Applied changes" if run.kind == "apply" else run.kind.capitalize(), counts)
+    row = w.ElidedRow(run.status, run_title(run), counts)
     row.layout().setContentsMargins(16, 8, 16, 8)
     row.trailing.addWidget(w.label(run.started.strftime("%d %b %H:%M"), FontRole.Caption, w.SECONDARY))
     return row
@@ -355,7 +404,7 @@ class ActivityPage(QWidget):
         self.layout().setContentsMargins(0, 0, 0, 0)
 
     def _open(self, run: activity.Run) -> None:
-        self.steps_title.setText(f"Applied changes · {run.started:%d %b %Y %H:%M}")
+        self.steps_title.setText(f"{run_title(run)} · {run.started:%d %b %Y %H:%M}")
         self.steps_status.set_status(run.status)
         w.clear_layout(self.steps_chips)
         for status in ("done", "warning", "failed", "blocked", "waiting"):
@@ -447,8 +496,8 @@ class SettingsPage(w.Page):
         self.add(row)
 
         self.add(w.section_header("Setup"))
-        self.add(w.SettingRow("start", "Run the setup wizard again",
-                              w.button("Open wizard", on_click=self.rerun_setup.emit)))
+        self.wizard_btn = w.button("Open wizard", on_click=self.rerun_setup.emit)
+        self.add(w.SettingRow("start", "Run the setup wizard again", self.wizard_btn))
         self.add(w.SettingRow("import", "Import settings", w.button("Import", on_click=self._import)))
         self.add(w.SettingRow("export", "Export settings", w.button("Export", on_click=self._export)))
         self.add(w.SettingRow("reset", "Reset everything to recommended",
@@ -460,6 +509,10 @@ class SettingsPage(w.Page):
         self.add(w.SettingRow("info", f"tfc-asdev {__version__}"))
         self.finish()
         self.sync()
+
+    def set_busy(self, busy: bool) -> None:
+        self.wizard_btn.setEnabled(not busy)
+        self.wizard_btn.setToolTip("Available when the current apply finishes" if busy else "")
 
     def sync(self) -> None:
         current = self.model.get("ui.theme", "system")
@@ -555,8 +608,8 @@ class ManagePage(QWidget):
             page = w.Page(title)
             page.add(form_cls(model))
             if key == "docker":
-                page.add(w.SettingRow("retry", "Image " + model.resolved.image,
-                                      w.button("Rebuild image", "retry", on_click=self._rebuild)))
+                self.docker_rebuild = w.button("Rebuild image", "retry", on_click=self._rebuild)
+                page.add(w.SettingRow("retry", "Image " + model.resolved.image, self.docker_rebuild))
             page.finish()
             self.pages[key] = page
         self.activity = ActivityPage(model)
@@ -596,6 +649,7 @@ class ManagePage(QWidget):
 
         self.nav.selected.connect(self._show)
         model.changed.connect(self._update_pending)
+        model.run_changed.connect(self._run_changed)
         self.current = "dashboard"
         self.nav.select("dashboard")
         self._update_pending()
@@ -620,26 +674,62 @@ class ManagePage(QWidget):
                 self.nav.items[key].set_errors(count)
         if self.stack.currentWidget() is self.review_page:
             return
+        run_bar = self._run_bar()
+        if run_bar is not None:
+            self.pending_holder.addWidget(run_bar)
+            self.pending_box.setVisible(True)
         pending = self.model.pending_keys()
         if not pending:
             return
         has_errors = bool(self.model.errors())
+        applying = self.model.applying
         actions = w.widget_of(w.hbox(
             w.button("Discard", on_click=self.model.discard),
-            w.button("Review & apply", style=w.ACCENT, enabled=not has_errors, on_click=self._open_review),
+            w.button("Review & apply", style=w.ACCENT, enabled=not (has_errors or applying),
+                     on_click=self._open_review),
             spacing=8))
         n = len(pending)
+        message = ("Fix the errors first." if has_errors else "Apply them when the current apply finishes."
+                   if applying else "Nothing changes on this computer until you apply.")
         bar = w.info_bar(w.SEV_ERROR if has_errors else w.SEV_INFO,
-                         f"{n} pending change{'s' if n != 1 else ''}",
-                         "Fix the errors first." if has_errors else "Nothing changes on this computer until you apply.",
-                         actions)
+                         f"{n} pending change{'s' if n != 1 else ''}", message, actions)
         self.pending_holder.addWidget(bar)
         self.pending_box.setVisible(True)
 
-    def _open_review(self, ops: list[Op] | None = None) -> None:
+    def _run_bar(self) -> QWidget | None:
+        """The apply keeps showing while you look at other pages, and its result until you open it."""
+        run = self.model.run
+        if run is None or run.view is not self.review or (not run.active and run.seen):
+            return None
+        if run.active:
+            text = "Stopping…" if run.state == "stopping" else \
+                f"Task {min(run.done + 1, run.total)} of {run.total}" + (f" · {run.task}" if run.task else "")
+            return w.info_bar(w.SEV_INFO, "Applying changes", text,
+                              w.button("Show progress", on_click=self.show_review))
+        if run.state == "done":
+            return w.info_bar(w.SEV_SUCCESS, "Changes applied", "", w.button("View", on_click=self.show_review))
+        return w.info_bar(w.SEV_ERROR, "Apply failed", run.task or "",
+                          w.button("View", on_click=self.show_review))
+
+    def _run_changed(self) -> None:
+        applying = self.model.applying
+        self.dashboard.set_busy(applying)
+        self.docker_rebuild.setEnabled(not applying)
+        self.settings.set_busy(applying)
+        self._update_pending()
+        if not applying and self.stack.currentWidget() is self.dashboard:
+            self.dashboard.refresh()
+
+    def show_review(self) -> None:
         self.stack.setCurrentWidget(self.review_page)
-        w.clear_layout(self.pending_holder)
-        self.pending_box.setVisible(False)
+        self._update_pending()
+        self.model.mark_run_seen()
+
+    def _open_review(self, ops: list[Op] | None = None) -> None:
+        if self.model.applying:
+            self.show_review()
+            return
+        self.show_review()
         if ops is None:
             self.review.plan()
         else:

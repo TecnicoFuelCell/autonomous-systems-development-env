@@ -41,6 +41,7 @@ STATUS = {
     "done": ("checkmark_circle", "systemSuccess"),
     "warning": ("warning", "systemCaution"),
     "failed": ("dismiss_circle", "systemCritical"),
+    "interrupted": ("warning", "systemCaution"),
     "blocked": ("subtract_circle", "textTertiary"),
     "waiting": ("circle", "textTertiary"),
     "info": ("info", "systemInfo"),

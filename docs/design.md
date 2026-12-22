@@ -236,7 +236,7 @@ truth and the app writes fully resolved files from it.
   environment (strips `COMPOSE_*` and `TFC_*`).
 - Paths inside the container are fixed; only host paths are configurable:
   `/workspace`, `/data/logs`, `/data/rosbags`, `/data/models`, ...
-  Container helpers (e.g. `pipeline_with_logs`) write to these fixed paths.
+  Programs in the container write to these fixed paths.
 - `tfc_paths.env` and the `/etc/bash.bashrc` sourcing from jetson-setup go away.
   No code in vehicle/core/io/simulation reads `TFC_*` variables today.
 - Exception: `tfc enter` reads `DISPLAY`/`XAUTHORITY` from the launching
@@ -332,9 +332,15 @@ mounts (host folder, container path, read-only), which host folder is mounted at
 - `~/.config/tfc-asdev/config.draft.json`: in-progress first-run wizard answers.
 - `~/.config/tfc-asdev/compose.yaml`: generated compose override.
 - `~/.local/state/tfc-asdev/state.json`: what the app created (folders, bashrc
-  block, launcher, container) so features can be removed cleanly.
+  block, launcher, container) so features can be removed cleanly. While an
+  apply runs it also holds a journal entry (`run`: its log file and the task in
+  progress); an entry found at startup means the last apply was interrupted.
+- `~/.local/state/tfc-asdev/apply.lock`: OS file lock held by the one apply
+  (or `tfc build`/`up`/`stop`/`down`) in progress, released by the OS if the
+  process dies.
 - Logs of applied changes and image builds for the Activity page under
-  `~/.local/state/tfc-asdev/logs/`.
+  `~/.local/state/tfc-asdev/logs/`, written when a run starts and updated
+  after every task (`state`: running, finished or interrupted).
 
 Example config (only customized values are stored; this shows the full shape):
 
@@ -530,6 +536,30 @@ Color is never the only signal: every state has its icon and a word.
 - One retry action per screen: the footer Retry is the run-level action;
   rows and bars only offer local actions (Show output, Copy error, Copy
   command, a help link).
+
+### One apply at a time, always visible, never half-done
+
+- Only one apply runs at a time, across the app and the CLI (`apply.lock`).
+  While it runs, Rebuild image, Create container, Start/Stop, Review & apply
+  and Open wizard wait; a second request opens the running apply instead. A
+  busy lock from another process shows "Another apply is running".
+- A run ends as succeeded or failed. Failed runs are retried (plan + apply
+  again: finished tasks are skipped).
+- The run stays visible on every page: a title-bar indicator (ring, "Applying
+  k of M", current task) and, in the management area away from Review &
+  apply, a bar with Show progress. After it ends, the result (Changes applied
+  / Apply failed) stays in both places until the user opens it.
+- Each task is all-or-nothing: clones go to a hidden `.<folder>.tfc-partial`
+  sibling and are renamed into place when complete; files are written to a
+  temporary file, synced and renamed; Docker only swaps the image tag when a
+  build completes, and a container missing after an interrupted recreate is
+  planned again. State is recorded after each task succeeds.
+- Closing the app during a run asks first, then stops the running task and
+  closes once it has stopped.
+- If the process dies anyway (power loss), the next start (app or `tfc
+  apply`) takes the lock, removes `*.tfc-partial` folders, marks the run
+  Interrupted in Activity, and the Dashboard says "Last apply stopped during
+  <task>" with Review & apply.
 
 ### Message structure
 

@@ -2,7 +2,7 @@ from tfc_asdev import clones
 from tfc_asdev.plan import Status, apply, build_plan
 from tfc_asdev.runner import FakeRunner, Result
 
-from conftest import make_ctx
+from conftest import fake_clone, make_ctx
 
 
 def fake_git_repo(path, remote, branch="main"):
@@ -14,6 +14,7 @@ def runner_for(entries) -> FakeRunner:
     r = FakeRunner()
     r.on(["docker", "image", "inspect"], Result(1))
     r.on(["docker", "inspect"], Result(1))
+    r.on(["git", "clone"], fake_clone)
     for path, remote, branch in entries:
         r.on(["git", "-C", str(path), "remote"], Result(0, remote + "\n"))
         r.on(["git", "-C", str(path), "rev-parse"], Result(0, branch + "\n"))

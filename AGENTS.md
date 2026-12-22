@@ -28,7 +28,10 @@ See "Not done yet" in the design doc for the remaining work.
 - `catalog.py` / `errors.py`: repo catalog and friendly-error catalog (data in
   `data/*.json`).
 - `plan.py`: `Op`, `build_plan`, `apply` (stops at first failure; dependents
-  blocked; planning is idempotent so retry = plan + apply again).
+  blocked; planning is idempotent so retry = plan + apply again). `apply`
+  holds the run lock (`runlock.py`), journals the task in progress in
+  state.json and cleans up an interrupted run first (`recover_interrupted`,
+  `check_interrupted` at startup).
 - `modules/`: `folders`, `repos`, `docker`, `shell`, `desktop` (plan/apply),
   `checks` (system check).
 - `compose.py`: override rendering and compose commands; `enter.py`: tfc enter.
@@ -43,7 +46,8 @@ See "Not done yet" in the design doc for the remaining work.
   `manage`).
 - Run tests: `.venv\Scripts\python -m pytest` (Windows) or
   `.venv/bin/python -m pytest`. GUI screenshots:
-  `.venv\Scripts\python tools\gui_snapshots.py` (compare with
+  `.venv\Scripts\python tools\gui_snapshots.py` (`--run-states` for the
+  running/result/interrupted states; compare with
   `design/direction/` mockups after any visual change).
 
 ## Key decisions
@@ -71,6 +75,9 @@ See "Not done yet" in the design doc for the remaining work.
   `null` value removes a recommended key (e.g. a folder the user removed).
 - Every change is planned, shown in Review, then applied. Anything the app
   creates is recorded so it can be removed when a feature is turned off.
+- One apply at a time (app and CLI), visible on every page, and each task is
+  all-or-nothing (clone to a hidden temp folder then rename, atomic file
+  writes). See "One apply at a time" in the design doc.
 - Errors follow one system (see "Error feedback" in the design doc): same
   icons/colors per severity, feedback closest to the cause, one run-level
   Retry. Friendly messages come from the data catalog

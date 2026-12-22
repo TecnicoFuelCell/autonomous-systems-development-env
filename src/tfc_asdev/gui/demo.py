@@ -156,7 +156,11 @@ class DemoRunner(Runner):
     def _clone(self, c: list[str], on_line) -> int:
         target = Path(c[-1])
         name = target.name
-        on_line(f"Cloning into '{name}'...")
+        final = target
+        if name.startswith(".") and name.endswith(".tfc-partial"):
+            name = name[1:-len(".tfc-partial")]
+            final = target.parent / name
+        on_line(f"Cloning into '{target.name}'...")
         for pct in (12, 47, 83, 100):
             if self.cancelled:
                 return 130
@@ -167,8 +171,8 @@ class DemoRunner(Runner):
             on_line("fatal: Could not read from remote repository.")
             return 128
         (target / ".git").mkdir(parents=True, exist_ok=True)
-        self.remotes[str(target)] = c[-2]
-        self.branches[str(target)] = c[c.index("--branch") + 1] if "--branch" in c else "main"
+        self.remotes[str(final)] = c[-2]
+        self.branches[str(final)] = c[c.index("--branch") + 1] if "--branch" in c else "main"
         if name == "autonomous-systems-docker":
             for f in ("compose.yaml", "compose.x86.yaml", "compose.arm.yaml"):
                 (target / f).write_text("services: {}\n")

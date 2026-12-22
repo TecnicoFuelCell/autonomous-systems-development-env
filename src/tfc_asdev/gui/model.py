@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import sys
+from dataclasses import dataclass
 from typing import Any
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -60,8 +61,25 @@ def _flatten(data: dict, prefix: str = "") -> dict[str, Any]:
     return out
 
 
+@dataclass
+class RunInfo:
+    """The apply in progress (or the last one), shown in the title bar on every page."""
+
+    view: object              # the ReviewApplyView running it
+    state: str                # running | stopping | done | failed
+    total: int
+    done: int = 0
+    task: str | None = None   # current task, or the error title when failed
+    seen: bool = False        # the user looked at the result
+
+    @property
+    def active(self) -> bool:
+        return self.state in ("running", "stopping")
+
+
 class SetupModel(QObject):
     changed = Signal()
+    run_changed = Signal()
 
     def __init__(self, paths: AppPaths, runner: Runner, platform: PlatformInfo,
                  tfc_command: list[str] | None = None):
@@ -77,6 +95,8 @@ class SetupModel(QObject):
         self.found_clones: dict = {}      # repo id -> clones.Found
         self.clone_conflicts: dict = {}   # repo id -> clones.Conflict
         self.adopted: list[str] = []      # repos switched to an existing clone's folder
+        self.run: RunInfo | None = None
+        self.recovery = None              # plan.Recovery after an interrupted apply
         self._scanned_dir = None
         self._scan_timer = QTimer(self)
         self._scan_timer.setSingleShot(True)
@@ -103,6 +123,24 @@ class SetupModel(QObject):
         self._draft_timer.timeout.connect(self.save_draft)
         self._recompute()
         self._scan_timer.start()
+
+    # ---------------------------------------------------------------- apply in progress
+    @property
+    def applying(self) -> bool:
+        return self.run is not None and self.run.active
+
+    def update_run(self, view, **fields) -> None:
+        """Start (view differs or no run) or update the run shown in the title bar."""
+        if self.run is None or self.run.view is not view:
+            self.run = RunInfo(view, fields.pop("state", "running"), fields.pop("total", 0))
+        for k, v in fields.items():
+            setattr(self.run, k, v)
+        self.run_changed.emit()
+
+    def mark_run_seen(self) -> None:
+        if self.run is not None and not self.run.active and not self.run.seen:
+            self.run.seen = True
+            self.run_changed.emit()
 
     # ---------------------------------------------------------------- values
     def _recompute(self) -> None:

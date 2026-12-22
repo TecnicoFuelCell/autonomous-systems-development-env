@@ -51,6 +51,8 @@ def main() -> int:
     p.add_argument("--splash", action="store_true", help="only capture the startup splash")
     p.add_argument("--dashboard-states", action="store_true", help="dashboard without / with a foreign container")
     p.add_argument("--existing", action="store_true", help="workspace step with repositories already cloned")
+    p.add_argument("--run-states", action="store_true",
+                   help="an apply seen from another page, its result, and the dashboard after an interruption")
     args = p.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -118,6 +120,8 @@ def main() -> int:
         win.grab().save(str(out / f"16-dashboard-foreign{sfx}.png"))
         print(out / f"15-dashboard-missing{sfx}.png")
         return 0
+    if args.run_states:
+        return run_states(model, runner, home, out, sfx)
     win = MainWindow(model, demo=True)
     win.resize(1440, 900)
     win.setBackdropEffect(fluentqt.BackdropEffect.Solid)
@@ -209,6 +213,77 @@ def main() -> int:
     snap("13-settings")
     win._show_text_size()
     snap("14-text-size")
+    return 0
+
+
+def run_states(model, runner, home, out: Path, sfx: str) -> int:
+    from tfc_asdev import activity
+    from tfc_asdev.plan import check_interrupted
+
+    model.save()
+    win = MainWindow(model, demo=True)
+    win.resize(1440, 900)
+    win.setBackdropEffect(fluentqt.BackdropEffect.Solid)
+    win.show()
+    manage, dash = win.manage, win.manage.dashboard
+    assert wait_until(lambda: dash.container_status is not None or dash.status_text.text() == "Not created", 10)
+    manage._open_review()
+    review = manage.review
+    assert wait_until(lambda: review.state == "ready", 10), review.state
+    manage._review_primary()
+    assert wait_until(lambda: "docker:build" in review.started, 60), review.state
+    manage.nav.select("workspace")
+    pump(300)
+    assert review.state == "running", f"apply ended too early for the snapshot: {review.state}"
+    assert win.run_indicator.isVisible(), "title-bar indicator hidden while applying"
+    assert manage.pending_box.isVisible(), "run bar hidden while away from Review & apply"
+    assert not manage.docker_rebuild.isEnabled() and not manage.settings.wizard_btn.isEnabled()
+    win.grab().save(str(out / f"17-applying-elsewhere{sfx}.png"))
+    win.close()  # asks first while applying
+    pump(400)
+    assert win.isVisible(), "window closed without asking during an apply"
+    win.grab().save(str(out / f"17b-close-while-applying{sfx}.png"))
+    for dlg in win.findChildren(fluentqt.ContentDialog):
+        dlg.close()
+
+    ops_before = list(review.ops)
+    manage._rebuild()  # a second request only shows the running apply
+    assert manage.stack.currentWidget() is manage.review_page and review.ops == ops_before
+    win.show_wizard(0)  # the wizard waits too
+    assert win.stack.currentWidget() is manage
+    manage.nav.select("workspace")
+    assert wait_until(lambda: review.state in ("done", "failed"), 90), review.state
+    pump(400)
+    assert win.run_indicator.isVisible() and manage.pending_box.isVisible()
+    win.grab().save(str(out / f"18-result-elsewhere{sfx}.png"))
+    win.run_indicator.click()
+    pump(300)
+    assert manage.stack.currentWidget() is manage.review_page
+    assert not win.run_indicator.isVisible(), "indicator still shown after opening the result"
+
+    # Pretend the app died mid-clone: journal entry, half-written clone, unfinished log.
+    ctx = model.context()
+    log = activity.start_run(model.paths, review.ops, "apply")
+    ctx.state.data["run"] = {"log": str(log), "title": "io"}
+    ctx.state.save(model.paths)
+    (model.resolved.code_dir / ".autonomous-systems-io.tfc-partial" / ".git").mkdir(parents=True)
+    win.close()
+    fresh = SetupModel(model.paths, runner, DEMO_PLATFORM)
+    fresh.recovery = check_interrupted(fresh.context())[0]
+    assert fresh.recovery is not None and fresh.recovery.op_title == "io"
+    assert not (model.resolved.code_dir / ".autonomous-systems-io.tfc-partial").exists()
+    win2 = MainWindow(fresh, demo=True)
+    win2.resize(1440, 900)
+    win2.setBackdropEffect(fluentqt.BackdropEffect.Solid)
+    win2.show()
+    assert wait_until(lambda: win2.manage.dashboard.notice.count() == 1, 10)
+    pump(400)
+    win2.grab().save(str(out / f"19-interrupted{sfx}.png"))
+    assert activity.list_runs(model.paths)[0].status == "interrupted"
+    win2.manage.nav.select("activity")
+    pump(300)
+    win2.grab().save(str(out / f"20-activity-interrupted{sfx}.png"))
+    print(out / f"17-applying-elsewhere{sfx}.png")
     return 0
 
 

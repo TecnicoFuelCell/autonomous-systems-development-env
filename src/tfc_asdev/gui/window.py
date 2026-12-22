@@ -7,7 +7,7 @@ import time
 
 import fluentqt
 from fluentqt import FontRole
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QEvent, QObject, QTimer, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
@@ -17,6 +17,34 @@ from tfc_asdev.gui.model import SetupModel
 from tfc_asdev.gui.pages.manage import ManagePage
 from tfc_asdev.gui.pages.start import StartPage
 from tfc_asdev.gui.pages.wizard import REVIEW, WizardPage
+
+
+def _arrow_cursor(widget: QWidget) -> None:
+    """Arrow cursor unless the widget chose one (the frame's resize zones do)."""
+    if not widget.testAttribute(Qt.WA_SetCursor):
+        widget.setCursor(Qt.ArrowCursor)
+
+
+class ArrowCursorGuard(QObject):
+    """Gives widgets added to the window later (dialogs, palettes) an arrow cursor."""
+
+    def __init__(self, window: QWidget):
+        super().__init__(window)
+        self._window = window
+        self._pending = False
+
+    def eventFilter(self, obj, event):
+        # The child is still being constructed here, so sweep once it is done (and has
+        # set its own cursor, if any).
+        if event.type() == QEvent.ChildAdded and not self._pending:
+            self._pending = True
+            QTimer.singleShot(0, self.sweep)
+        return False
+
+    def sweep(self) -> None:
+        self._pending = False
+        for child in self._window.findChildren(QWidget, options=Qt.FindDirectChildrenOnly):
+            _arrow_cursor(child)
 
 
 class TextSizeFlyout(fluentqt.Flyout):
@@ -48,6 +76,50 @@ class TextSizeFlyout(fluentqt.Flyout):
         self.value.setText(f"{theme.scale_label(scale)} · {round(scale * 100)}%")
 
 
+class RunIndicator(fluentqt.Button):
+    """Title-bar status of the apply in progress (or its unseen result); click to open it."""
+
+    def __init__(self, parent=None):
+        super().__init__("", parent)
+        self.setFluentStyle(w.SUBTLE)
+        self.setFixedHeight(32)
+        self.status = w.StatusIcon("running", 16)
+        self.text = w.label("", FontRole.Caption, fluentqt.Label.TextColorRole.Primary)
+        self.task = w.label("", FontRole.Caption, w.SECONDARY, elide=Qt.ElideRight)
+        self.setLayout(w.hbox(self.status, self.text, self.task, "stretch", spacing=6, margins=(8, 0, 10, 0)))
+        for child in (self.status, self.text, self.task):
+            child.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setVisible(False)
+
+    def show_run(self, run) -> None:
+        if run is None or (not run.active and run.seen):
+            self.setVisible(False)
+            return
+        if run.state == "running":
+            status, text, task, tip = ("running", f"Applying {min(run.done + 1, run.total)} of {run.total}",
+                                       run.task or "", "Show progress")
+        elif run.state == "stopping":
+            status, text, task, tip = "running", "Stopping…", "", "Show progress"
+        elif run.state == "done":
+            status, text, task, tip = "done", "Changes applied", "", "Show the result"
+        else:
+            status, text, task, tip = "failed", "Apply failed", run.task or "", "Show what went wrong"
+        self.status.set_status(status)
+        self.text.setText(text)
+        self.task.setText(task)
+        self.task.setVisible(bool(task))
+        self.setToolTip(tip)
+        self.setAccessibleName(f"{text} {task}".strip())
+        self.setVisible(True)
+        for label, limit in ((self.text, 400), (self.task, 220)):
+            label.ensurePolished()
+            label.setFixedWidth(min(limit, label.fontMetrics().horizontalAdvance(label.text()) + 8))
+        width = 8 + self.status.width() + 6 + self.text.width() + 10
+        if task:
+            width += 6 + self.task.width()
+        self.setFixedWidth(width)
+
+
 class MainWindow(fluentqt.Window):
     """Pass a model to open directly, or call show_splash() and attach(model) when startup work is done."""
 
@@ -69,9 +141,11 @@ class MainWindow(fluentqt.Window):
         self.text_btn = w.icon_button("text_size", "Text size", self._show_text_size)
         self.theme_btn = w.icon_button("theme_dark", "Switch to dark theme", self._toggle_theme)
         self.mark = w.BrandMark(18)
+        self.run_indicator = RunIndicator()
+        self.run_indicator.clicked.connect(self.show_run)
         title = QWidget()
         title.setLayout(w.hbox(self.mark, 6, w.label("TFC Autonomous Systems", FontRole.BodyStrong),
-                               self.context, "stretch", self.text_btn, self.theme_btn,
+                               self.context, "stretch", self.run_indicator, 8, self.text_btn, self.theme_btn,
                                spacing=4, margins=(14, 0, 8, 0)))
         tb.setContentWidget(title)
         self._title = title
@@ -79,9 +153,12 @@ class MainWindow(fluentqt.Window):
         self.stack = QStackedWidget()
         self.setContentWidget(self.stack)
         # FluentQt's Linux frame sets a resize cursor on the whole window from its edge
-        # zones and can miss the leave event; explicit cursors keep it out of the content.
-        for widget in (tb, title, self.stack):
-            widget.setCursor(Qt.ArrowCursor)
+        # zones and can miss the leave event; explicit cursors keep it out of the content,
+        # including dialogs, palettes and flyouts that are added to the window later.
+        for widget in (tb, title, self.stack, *self.findChildren(QWidget, options=Qt.FindDirectChildrenOnly)):
+            _arrow_cursor(widget)
+        self._cursor_guard = ArrowCursorGuard(self)
+        self.installEventFilter(self._cursor_guard)
         self.flyout = TextSizeFlyout(self, self.stack)
         self.start_page: StartPage | None = None
         self.wizard: WizardPage | None = None
@@ -94,6 +171,7 @@ class MainWindow(fluentqt.Window):
         theme.bus().changed.connect(self._sync_theme_button)
         self._sync_theme_button()
         self.splash: fluentqt.SplashScreen | None = None
+        self._close_when_idle = False
         self._splash_started = 0.0
         self._pending_ui: dict = {}
         self._startup_ui: dict = {}
@@ -121,6 +199,7 @@ class MainWindow(fluentqt.Window):
 
     def attach(self, model: SetupModel) -> None:
         self.model = model
+        model.run_changed.connect(self._run_changed)
         for key, value in self._pending_ui.items():
             model.set_ui(key, value)
         self._pending_ui.clear()
@@ -157,6 +236,9 @@ class MainWindow(fluentqt.Window):
         self._set_page(self.start_page, "Setup")
 
     def show_wizard(self, step: int = 0, imported: bool = False, notice=None) -> None:
+        if self.model.applying:
+            self.show_run()
+            return
         if self.wizard is None:
             self.wizard = WizardPage(self.model)
             self.wizard.finished.connect(self.show_manage)
@@ -177,6 +259,25 @@ class MainWindow(fluentqt.Window):
             self.manage.rerun_setup.connect(lambda: self.show_wizard(0))
         self._set_page(self.manage, "")
         self.manage.nav.select("dashboard")
+
+    def show_run(self) -> None:
+        """Open the Review & apply view that owns the current (or last) apply."""
+        run = self.model.run if self.model else None
+        if run is None:
+            return
+        if self.wizard is not None and run.view is self.wizard.review:
+            self._set_page(self.wizard, "Setup")
+            if self.wizard.step != REVIEW:
+                self.wizard.go(REVIEW)
+        elif self.manage is not None and run.view is self.manage.review:
+            self._set_page(self.manage, "")
+            self.manage.show_review()
+        self.model.mark_run_seen()
+
+    def _run_changed(self) -> None:
+        self.run_indicator.show_run(self.model.run)
+        if self._close_when_idle and not self.model.applying:
+            QTimer.singleShot(0, self.close)
 
     def _import_file(self, path: str) -> None:
         try:
@@ -253,21 +354,18 @@ class MainWindow(fluentqt.Window):
         if self.model is None:
             super().closeEvent(event)
             return
-        busy = any(v is not None and v.review.busy for v in (self.wizard, self.manage))
-        if busy:
+        if self.model.applying and not self._close_when_idle:
             event.ignore()
             dialog = fluentqt.ContentDialog(self.stack)
-            dialog.setTitle("Setup is still running")
-            dialog.setContent(w.label("Stop it and close? Finished tasks are kept.", wrap=True))
+            dialog.setTitle("Stop applying and close?")
+            dialog.setContent(w.label("Finished tasks are kept. Apply again later to finish.", wrap=True))
             dialog.setPrimaryButtonText("Stop and close")
             dialog.setCloseButtonText("Keep running")
+            dialog.setDefaultButton(fluentqt.ContentDialog.ContentDialogButton.Close)
 
             def stop_and_close():
-                self.model.runner.cancel()
-                for v in (self.wizard, self.manage):
-                    if v is not None:
-                        v.review.state = "failed"
-                self.close()
+                self._close_when_idle = True
+                self.model.run.view.stop()
 
             dialog.primaryButtonClicked.connect(stop_and_close)
             dialog.open()

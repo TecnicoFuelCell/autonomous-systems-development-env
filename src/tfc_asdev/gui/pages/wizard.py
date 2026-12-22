@@ -118,7 +118,7 @@ class WizardPage(QWidget):
             dialog.setContent(w.label("The running task stops. Finished tasks are kept.", wrap=True))
             dialog.setPrimaryButtonText("Stop")
             dialog.setCloseButtonText("Keep going")
-            dialog.primaryButtonClicked.connect(self.model.runner.cancel)
+            dialog.primaryButtonClicked.connect(self.review.stop)
             dialog.open()
             return
         self.model.save_draft()

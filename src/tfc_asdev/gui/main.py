@@ -66,8 +66,12 @@ def main(argv: list[str] | None = None) -> int:
         return DEMO_PLATFORM if args.demo else detect(runner)
 
     def ready(platform: PlatformInfo) -> None:
+        from tfc_asdev.plan import check_interrupted
+
         window.splash_step(2, "Loading your settings")
-        window.attach(SetupModel(paths, runner, platform))
+        model = SetupModel(paths, runner, platform)
+        model.recovery = check_interrupted(model.context())[0]
+        window.attach(model)
 
     run_async(detect_platform, ready, lambda _trace: ready(PlatformInfo(None, "unknown", None, "Unknown")))
     return app.exec()

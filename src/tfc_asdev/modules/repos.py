@@ -53,14 +53,23 @@ def _conflict_action(repo: Repo, remote: str):
     return action
 
 
+def partial_path(target):
+    """Hidden sibling a clone is written to before it is moved into place."""
+    return target.parent / f".{target.name}.tfc-partial"
+
+
 def _clone_action(repo: Repo):
     def action(a: ApplyContext) -> None:
+        import shutil
+
         ctx = a.ctx
         target = ctx.resolved.repo_path(repo)
         if target.exists() and any(target.iterdir()):
             known = ctx.errors.match("already exists and is not an empty directory", repo=repo.folder)
             a.fail(known or FriendlyError("Folder is not empty", str(target)))
         target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = partial_path(target)
+        shutil.rmtree(tmp, ignore_errors=True)
         warnings: list[str] = []
 
         def on_line(line: str) -> None:
@@ -68,10 +77,16 @@ def _clone_action(repo: Repo):
             if line.lower().startswith("warning:"):
                 warnings.append(line.split(":", 1)[1].strip())
 
-        cmd = clone_cmd(repo, str(target), ctx.resolved.platform)
+        # Clone next to the target and move it into place only when complete, so an
+        # interruption never leaves a half-cloned repository where tfc-asdev expects one.
+        cmd = clone_cmd(repo, str(tmp), ctx.resolved.platform)
         code = ctx.runner.stream(cmd, on_line, env=clean_env(GIT_ENV))
-        if code != 0:
+        if code != 0 or not (tmp / ".git").exists():
+            shutil.rmtree(tmp, ignore_errors=True)
             a.fail(ctx.errors.describe(f"Clone {repo.id}", "\n".join(a.result.output), repo=repo.folder))
+        if target.exists():
+            target.rmdir()  # empty, checked above
+        tmp.rename(target)
         ctx.state.section("repos")[repo.id] = str(target)
         if warnings:
             a.warn(warnings[0])

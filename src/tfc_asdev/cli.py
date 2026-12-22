@@ -16,7 +16,8 @@ from tfc_asdev.errors import FriendlyError, TaskError
 from tfc_asdev.modules import checks as checks_mod
 from tfc_asdev.modules import docker as docker_mod
 from tfc_asdev.paths import AppPaths
-from tfc_asdev.plan import Op, OpResult, Status, apply, build_plan
+from tfc_asdev.plan import ApplyBusy, Op, OpResult, Status, apply, build_plan, check_interrupted
+from tfc_asdev.runlock import LockBusy, RunLock
 
 ICONS = {"done": "✓", "warning": "⚠", "failed": "✕", "blocked": "⊝", "waiting": "○", "running": "◌", "info": "ℹ"}
 COLORS = {"done": "32", "warning": "33", "failed": "31", "blocked": "90", "waiting": "90", "running": "34", "info": "34"}
@@ -127,8 +128,23 @@ def cmd_plan(args, out: Out) -> int:
     return 0
 
 
+def report_interrupted(ctx, out: Out) -> bool:
+    """Clean up after an interrupted run. False if another apply is running now."""
+    recovery, owner = check_interrupted(ctx)
+    if owner:
+        out.error(ApplyBusy(owner).error)
+        return False
+    if recovery:
+        where = f" during \"{recovery.op_title}\"" if recovery.op_title else ""
+        out.status("warning", f"The last apply was interrupted{where}. Unfinished work was removed; "
+                              "the remaining changes are applied again.")
+    return True
+
+
 def cmd_apply(args, out: Out) -> int:
     loaded = _load(args, out)
+    if not report_interrupted(loaded.ctx, out):
+        return 1
     if not loaded.has_config:
         out.status("info", "No saved settings yet: using the recommended settings.")
     ops = build_plan(loaded.ctx)
@@ -145,9 +161,14 @@ def cmd_apply(args, out: Out) -> int:
     if not loaded.has_config:
         cfg.save_overrides(loaded.ctx.paths, loaded.ctx.resolved.effective)
     out.line()
-    results = apply(ops, loaded.ctx, CliListener(out, args.verbose))
-    log = activity.write_run(loaded.ctx.paths, results)
-    out.dim(f"Log: {loaded.ctx.paths.short(log)}", 0)
+    try:
+        results = apply(ops, loaded.ctx, CliListener(out, args.verbose))
+    except ApplyBusy as busy:
+        out.error(busy.error)
+        return 1
+    log = activity.list_runs(loaded.ctx.paths, 1)
+    if log:
+        out.dim(f"Log: {loaded.ctx.paths.short(log[0].path)}", 0)
     failed = [r for r in results if r.status == Status.FAILED]
     out.line()
     if failed:
@@ -192,6 +213,24 @@ def _require_override(loaded: app.Loaded, out: Out) -> bool:
     return True
 
 
+def _locked(fn):
+    """Run a command that changes the image or container under the run lock."""
+    def wrapper(args, out: Out, *rest) -> int:
+        home = getattr(args, "home", None)
+        lock = RunLock(AppPaths.for_user(home) if home else AppPaths.for_user())
+        try:
+            lock.acquire(f"tfc {args.command}")
+        except LockBusy as busy:
+            out.error(ApplyBusy(busy.owner).error)
+            return 1
+        try:
+            return fn(args, out, *rest)
+        finally:
+            lock.release()
+    return wrapper
+
+
+@_locked
 def cmd_build(args, out: Out) -> int:
     loaded = _load(args, out)
     if not _require_override(loaded, out):
@@ -415,9 +454,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "plan": cmd_plan,
         "apply": cmd_apply,
         "config": cmd_config,
-        "up": lambda a, o: _compose_passthrough(a, o, "up", "-d", "--no-build"),
-        "stop": lambda a, o: _compose_passthrough(a, o, "stop"),
-        "down": lambda a, o: _compose_passthrough(a, o, "down"),
+        "up": _locked(lambda a, o: _compose_passthrough(a, o, "up", "-d", "--no-build")),
+        "stop": _locked(lambda a, o: _compose_passthrough(a, o, "stop")),
+        "down": _locked(lambda a, o: _compose_passthrough(a, o, "down")),
         "ps": lambda a, o: _compose_passthrough(a, o, "ps"),
         "logs": lambda a, o: _compose_passthrough(a, o, "logs", *([] if a.no_follow else ["-f"])),
     }

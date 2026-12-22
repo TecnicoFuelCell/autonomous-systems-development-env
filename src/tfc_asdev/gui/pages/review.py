@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import time
-from datetime import datetime
 
 import fluentqt
 from fluentqt import FontRole
@@ -12,12 +11,11 @@ from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QFileDialog, QStackedWidget, QVBoxLayout, QWidget
 
-from tfc_asdev import activity
 from tfc_asdev.compose import parse_step
 from tfc_asdev.gui import widgets as w
 from tfc_asdev.gui.model import SetupModel
 from tfc_asdev.gui.workers import Bridge, BridgeListener, run_async
-from tfc_asdev.plan import GROUPS, Op, OpResult, Status, apply, build_plan
+from tfc_asdev.plan import GROUPS, ApplyBusy, Op, OpResult, Status, apply, build_plan
 
 GROUP_ICONS = {"Workspace": "workspace", "Docker": "docker", "Shortcuts": "shortcuts"}
 CACHED_RE = re.compile(r"^#(\d+) CACHED$")
@@ -243,7 +241,7 @@ class ReviewApplyView(QWidget):
         self.page.finish()
         self.output = OutputView()
         self.output.back.connect(lambda: self.stack.setCurrentWidget(self.page))
-        self.output.stop_requested.connect(self._stop)
+        self.output.stop_requested.connect(self.stop)
         self.stack.addWidget(self.page)
         self.stack.addWidget(self.output)
         lay = QVBoxLayout(self)
@@ -269,6 +267,8 @@ class ReviewApplyView(QWidget):
 
     # ---------------------------------------------------------------- plan
     def plan(self, retry: bool = False, notice: tuple | None = None) -> None:
+        if self.state == "running":
+            return
         if notice is not None:
             self.notice = notice
         self._retry_after_plan = retry
@@ -282,9 +282,14 @@ class ReviewApplyView(QWidget):
         run_async(lambda: build_plan(ctx), self._planned, self._crashed)
 
     def _crashed(self, trace: str) -> None:
+        was_running = self.state == "running"
         w.clear_layout(self.group_box)
-        self._show_banner((w.SEV_ERROR, "Something went wrong", trace.strip().splitlines()[-1]))
+        message = trace.strip().splitlines()[-1]
+        self._show_banner((w.SEV_ERROR, "Something went wrong", message))
         self._set_state("failed")
+        if was_running:
+            self.model.update_run(self, state="failed", task="Something went wrong", seen=self.isVisible())
+            self.finished.emit(False)
 
     def _planned(self, ops) -> None:
         self.ops = list(ops)
@@ -326,9 +331,14 @@ class ReviewApplyView(QWidget):
 
     # ---------------------------------------------------------------- apply
     def apply(self) -> None:
-        if not self.ops:
+        if not self.ops or self.state == "running":
+            return
+        if self.model.applying:
+            self._show_banner((w.SEV_WARNING, "Another apply is running", "Wait for it to finish, then apply."))
             return
         self._set_state("running")
+        self.model.recovery = None
+        self.model.update_run(self, state="running", total=len(self.ops), done=0, task=None, seen=False)
         self._show_banner(None)
         for row in self.rows.values():
             row.set_status("waiting")
@@ -343,22 +353,31 @@ class ReviewApplyView(QWidget):
         self._bridge = bridge
         ctx = self.model.context()
         ops = self.ops
-        started = datetime.now()
 
         def work():
-            results = apply(ops, ctx, BridgeListener(bridge))
-            activity.write_run(ctx.paths, results, started=started)
-            return results
+            try:
+                return apply(ops, ctx, BridgeListener(bridge))
+            except ApplyBusy as busy:
+                return busy
 
         run_async(work, self._applied, self._crashed)
 
     def retry(self) -> None:
         self.plan(retry=True)
 
-    def _stop(self) -> None:
-        self.model.runner.cancel()
+    def stop(self) -> None:
+        if self.state == "running":
+            self.model.update_run(self, state="stopping")
+            self.model.runner.cancel()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.model.run is not None and self.model.run.view is self:
+            self.model.mark_run_seen()
 
     def _op_started(self, op: Op) -> None:
+        if self.model.run is not None and self.model.run.state == "running":
+            self.model.update_run(self, task=op.title)
         self.started[op.id] = time.monotonic()
         self.outputs[op.id] = []
         row = self.rows.get(op.id)
@@ -416,10 +435,18 @@ class ReviewApplyView(QWidget):
             self.output.set_result(result)
         self._update_counts()
         self._update_progress()
+        done = sum(1 for r in self.results.values() if r.status in (Status.DONE, Status.WARNING))
+        self.model.update_run(self, done=done)
 
     def _applied(self, results) -> None:
-        failed = [r for r in results if r.status == Status.FAILED]
         self.notice = None
+        if isinstance(results, ApplyBusy):
+            self._show_banner((w.SEV_WARNING, results.error.title, results.error.fix))
+            self._set_state("failed")
+            self.model.update_run(self, state="failed", task=results.error.title, seen=self.isVisible())
+            self.finished.emit(False)
+            return
+        failed = [r for r in results if r.status == Status.FAILED]
         self.model.rescan_clones()
         if failed:
             err = failed[0].error
@@ -429,11 +456,13 @@ class ReviewApplyView(QWidget):
                 self._show_banner((w.SEV_ERROR, "Setup stopped", "Finished tasks are kept. Fix the problem, then retry."))
             self.bar.setShowError(True)
             self._set_state("failed")
+            self.model.update_run(self, state="failed", task=err.title if err else None, seen=self.isVisible())
             self.finished.emit(False)
         else:
             self._show_banner((w.SEV_SUCCESS, "All set", "Your environment is ready."))
             self.bar.setShowError(False)
             self._set_state("done")
+            self.model.update_run(self, state="done", task=None, seen=self.isVisible())
             self.finished.emit(True)
         self._update_counts()
 
