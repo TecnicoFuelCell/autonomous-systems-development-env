@@ -462,11 +462,21 @@ class LayerStrip(QWidget):
         self.update()
 
     def paintEvent(self, _event):
-        if not self.total:
-            return
         c = theme.colors()
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        if not self.total:
+            # Steps not known yet (build starting): one waiting segment, never a blank gap.
+            rect = QRectF(0.5, 1.5, self.width() - 1, 9)
+            if self.finished or self.failed:
+                p.setPen(Qt.NoPen)
+                p.setBrush(c["systemCritical"] if self.failed else c["accentDefault"])
+                rect = QRectF(0, 1, self.width(), 10)
+            else:
+                p.setPen(QPen(c["strokeSecondary"], 1))
+                p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(rect, 3, 3)
+            return
         gap, n, h = 4, self.total, 10
         w = max(2.0, (self.width() - gap * (n - 1)) / n)
         for i in range(n):

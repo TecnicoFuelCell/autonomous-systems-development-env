@@ -94,6 +94,8 @@ class OutputView(QWidget):
         self.op = op
         self._num_to_step.clear()
         self.strip.reset()
+        self.step.setText("Starting build")
+        self.step_text.setText("")
         self.log.set_lines([])
         for line in lines:
             self._track(line)
@@ -142,13 +144,17 @@ class OutputView(QWidget):
 
     def _track(self, line: str) -> None:
         step = parse_step(line)
-        num = NUM_RE.match(line)
-        if step and num:
-            self._num_to_step[int(num.group(1))] = step[0]
+        if step:
+            num = NUM_RE.match(line)
+            if num:
+                self._num_to_step[int(num.group(1))] = step[0]
             self.set_progress(*step)
-        cached = CACHED_RE.match(line.strip())
+        text = line.strip()
+        cached = CACHED_RE.match(text)
         if cached and int(cached.group(1)) in self._num_to_step:
             self.strip.mark_cached(self._num_to_step[int(cached.group(1))])
+        elif text == "---> Using cache" and self.strip.current:  # classic builder
+            self.strip.mark_cached(self.strip.current)
 
     def append(self, line: str) -> None:
         self._track(line)

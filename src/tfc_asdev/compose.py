@@ -16,7 +16,10 @@ from tfc_asdev.config import Resolved
 from tfc_asdev.paths import AppPaths
 
 DEFAULT_SERVICE = "tfc-autonomous"
-STEP_RE = re.compile(r"^#\d+ \[(?:[^\]\s]+ )?(\d+)/(\d+)\] (.*)$")
+# BuildKit '#13 [9/14] RUN ...', with any prefix before the numbers ('[builder 3/5]',
+# Compose bake '[tfc-autonomous base 3/5]'); classic builder 'Step 9/14 : RUN ...'.
+STEP_RE = re.compile(r"^#\d+ \[(?:[^\]]* )?(\d+)/(\d+)\] (.*)$")
+LEGACY_STEP_RE = re.compile(r"^Step (\d+)/(\d+) : (.*)$")
 
 
 def _q(value: str) -> str:
@@ -84,8 +87,9 @@ def compose_cmd(resolved: Resolved, paths: AppPaths, *args: str) -> list[str]:
 
 
 def parse_step(line: str) -> tuple[int, int, str] | None:
-    """BuildKit plain progress: '#13 [9/14] RUN pip install ...' -> (9, 14, 'RUN pip install ...')."""
-    m = STEP_RE.match(line.strip())
+    """Build step line: '#13 [9/14] RUN pip install ...' -> (9, 14, 'RUN pip install ...')."""
+    text = line.strip()
+    m = STEP_RE.match(text) or LEGACY_STEP_RE.match(text)
     if not m:
         return None
     return int(m.group(1)), int(m.group(2)), m.group(3)

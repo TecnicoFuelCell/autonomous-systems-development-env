@@ -60,4 +60,7 @@ def test_compose_command_passes_files_explicitly(home, paths):
 def test_parse_buildkit_steps():
     assert compose.parse_step("#13 [9/14] RUN python3 -m pip install torch") == (9, 14, "RUN python3 -m pip install torch")
     assert compose.parse_step("#7 [builder 3/5] RUN make") == (3, 5, "RUN make")
+    assert compose.parse_step("#7 [tfc-autonomous base 3/5] RUN make") == (3, 5, "RUN make")
+    assert compose.parse_step("Step 3/5 : RUN make") == (3, 5, "RUN make")
+    assert compose.parse_step("#5 [tfc-autonomous internal] load build definition") is None
     assert compose.parse_step("#13 4.112 Looking in indexes") is None
