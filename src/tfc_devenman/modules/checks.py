@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from tfc_devenman import nvidia
 from tfc_devenman.catalog import Repo
 from tfc_devenman.errors import ErrorCatalog, FriendlyError
 from tfc_devenman.modules.repos import GIT_ENV
@@ -18,6 +19,7 @@ class Check:
     status: str  # done | warning | failed
     error: FriendlyError | None = None
     blocking: bool = True
+    action: str | None = None  # "nvidia-setup": the app can fix it (asks for the password)
 
 
 def _fail(cid: str, title: str, error: FriendlyError, blocking: bool = True) -> Check:
@@ -41,7 +43,7 @@ def run_checks(runner: Runner, errors: ErrorCatalog, platform: PlatformInfo, rep
             "Docker is not installed", "Install Docker Engine, then check again.",
             help_url="https://docs.docker.com/engine/install/ubuntu/")))
     else:
-        info = runner.run(["docker", "info", "--format", "{{json .Runtimes}}"], timeout=30)
+        info = nvidia.info(runner)
         if not info.ok:
             err = errors.describe("Docker", info.output)
             cid = "docker-permission" if err.id == "docker-permission" else "docker"
@@ -49,12 +51,15 @@ def run_checks(runner: Runner, errors: ErrorCatalog, platform: PlatformInfo, rep
             checks.append(_fail(cid, title, err))
         else:
             checks.append(Check("docker", "Docker", "done"))
-            if "nvidia" in info.stdout:
+            state = nvidia.status(runner, info)
+            if state == nvidia.READY:
                 checks.append(Check("nvidia-toolkit", "NVIDIA Container Toolkit", "done"))
             else:
-                checks.append(_fail("nvidia-toolkit", "NVIDIA Container Toolkit",
-                                    errors.match("unknown or invalid runtime name: nvidia")
-                                    or FriendlyError("NVIDIA Container Toolkit missing", "Install it, then check again.")))
+                err = nvidia.error(state)
+                check = _fail("nvidia-toolkit", err.title, err)
+                if state == nvidia.NOT_CONFIGURED and nvidia.can_set_up(runner):
+                    check.action = "nvidia-setup"
+                checks.append(check)
 
     if not runner.which("git"):
         checks.append(_fail("git", "git", FriendlyError("git is not installed", "Install git, then check again.",

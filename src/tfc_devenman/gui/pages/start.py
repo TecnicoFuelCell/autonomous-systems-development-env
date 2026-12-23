@@ -8,7 +8,9 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QVBoxLayout, QWidget
 
-from tfc_devenman.gui import installer, widgets as w
+from tfc_devenman import nvidia
+from tfc_devenman.errors import FriendlyError
+from tfc_devenman.gui import installer, theme, widgets as w
 from tfc_devenman.gui.model import SetupModel
 from tfc_devenman.gui.workers import run_async
 from tfc_devenman.modules import checks as checks_mod
@@ -16,9 +18,13 @@ from tfc_devenman.modules import checks as checks_mod
 
 def command_box(cmd: str) -> fluentqt.Card:
     box = fluentqt.Card()
-    box.setLayout(w.hbox(w.mono_label(cmd, 13, Qt.ElideRight), "stretch",
-                         w.icon_button("copy", "Copy command", lambda: QGuiApplication.clipboard().setText(cmd)),
-                         spacing=8, margins=(12, 2, 4, 2)))
+    text = w.label(cmd, wrap=True)  # long commands wrap instead of being cut off
+    text.setFont(theme.mono_font(13))
+    text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    lay = w.hbox(spacing=8, margins=(12, 6, 4, 6))
+    lay.addWidget(text, 1)
+    lay.addWidget(w.icon_button("copy", "Copy command", lambda: QGuiApplication.clipboard().setText(cmd)))
+    box.setLayout(lay)
     return box
 
 
@@ -126,11 +132,21 @@ class StartPage(QWidget):
         lay.setSpacing(6)
         line = w.hbox(spacing=8)
         line.addWidget(w.label(err.fix, FontRole.Caption, w.SECONDARY, wrap=True), 1)
-        if err.help_url:
-            line.addWidget(fluentqt.HyperlinkButton("How to fix", err.help_url))
+        help_link = fluentqt.HyperlinkButton("How to fix", err.help_url) if err.help_url else None
+        if help_link and not check.action:
+            line.addWidget(help_link)
         lay.addLayout(line)
         if err.command:
             lay.addWidget(command_box(err.command))
+        if check.action == "nvidia-setup":
+            button = w.button("Set up Docker for NVIDIA", style=w.ACCENT)
+            button.setToolTip("Asks for your password, then sets Docker up and restarts it")
+            button.clicked.connect(lambda *_: self._nvidia_setup(button))
+            actions = w.hbox(button, spacing=8)
+            if help_link:
+                actions.addWidget(help_link)
+            actions.addStretch(1)
+            lay.addLayout(actions)
         return box
 
     def _show_checks(self, results) -> None:
@@ -151,6 +167,22 @@ class StartPage(QWidget):
         self.imp.setEnabled(ok)
         self.again.setEnabled(True)
         self.hint.setText("" if ok else f"Fix the {len(blocking)} failed check{'s' if len(blocking) != 1 else ''} to continue.")
+
+    def _nvidia_setup(self, button) -> None:
+        button.setEnabled(False)
+        button.setText("Setting up…")
+        runner = self.model.runner
+        run_async(lambda: nvidia.set_up(runner), self._nvidia_done,
+                  lambda trace: self._nvidia_done(FriendlyError("Docker was not set up",
+                                                                trace.strip().splitlines()[-1])))
+
+    def _nvidia_done(self, err) -> None:
+        w.clear_layout(self.banner)
+        if err is None:
+            self.banner.addWidget(w.info_bar(w.SEV_SUCCESS, "Docker is set up for NVIDIA GPUs"))
+        else:
+            self.banner.addWidget(w.info_bar(w.SEV_WARNING, err.title, err.fix))
+        self.run_checks()
 
     def _import(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Import settings", str(self.model.paths.home),

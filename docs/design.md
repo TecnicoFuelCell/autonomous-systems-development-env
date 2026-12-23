@@ -198,9 +198,23 @@ without a GUI), then the GUI on top.
 ### Feature modules
 
 1. **System check**: Docker installed and running, user in the `docker` group,
-   NVIDIA Container Toolkit, git, `ssh -T git@github.com`, `git ls-remote` per
-   repo, platform detection. Anything needing sudo is shown as a fix to run, not
-   done silently.
+   Docker set up for NVIDIA GPUs, git, `ssh -T git@github.com`, `git ls-remote`
+   per repo, platform detection. Anything needing sudo is shown as a fix to run,
+   not done silently.
+   - The container uses `runtime: nvidia` (PCs and Jetsons). Installing the
+     NVIDIA Container Toolkit is not enough: Docker lists the `nvidia` runtime
+     only after `nvidia-ctk runtime configure --runtime=docker` and a Docker
+     restart (JetPack does this; on PCs it is often missed). `--gpus` is no
+     alternative: recent Docker implements it through CDI specs, which need
+     another root step (`nvidia-ctk cdi generate`).
+   - The check reads the runtime names from `docker info` exactly
+     (`src/tfc_devenman/nvidia.py`). Toolkit installed but not set up: "Docker is
+     not set up for NVIDIA GPUs" with the command and a "Set up Docker for
+     NVIDIA" button that runs it through `pkexec` (the system password dialog),
+     then checks again. The app itself still never runs as root.
+   - Build image and Create container run the same check first, so
+     `tfc apply` stops in seconds with the same message instead of after the
+     build.
 2. **Folders**: create the configured folder layout.
 3. **Repositories**: clone with submodules, pick branch, show status, pull.
 4. **Docker image**: select the architecture overlay, build the image.
@@ -583,7 +597,7 @@ command or help link. Initial entries:
 |---|---|---|
 | `Permission denied (publickey)` | No SSH access to {repo} | Add an SSH key to GitHub (help link) |
 | `permission denied while trying to connect to the Docker daemon` | Docker permission | `sudo usermod -aG docker $USER`, then log out and back in |
-| `unknown or invalid runtime name: nvidia` | NVIDIA Container Toolkit missing | Install it (help link) |
+| `unknown or invalid runtime name: nvidia`, `CDI spec not found` | Docker is not set up for NVIDIA GPUs | `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` (help link) |
 | `No space left on device` | No space left on device | Free up disk space, then retry |
 | `Could not resolve host` / timeouts | No network connection | Check the connection, then retry |
 | `Remote branch .* not found` | Branch not found | Pick another branch for {repo} |

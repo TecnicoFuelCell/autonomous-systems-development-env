@@ -1,4 +1,4 @@
-"""Entry point: tfc-devenman [--demo [--demo-fail build|clone|ssh|docker]]."""
+"""Entry point: tfc-devenman [--demo [--demo-fail build|clone|ssh|docker|nvidia]]."""
 
 from __future__ import annotations
 
@@ -14,7 +14,8 @@ from tfc_devenman import __version__
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tfc-devenman", description="TFC autonomous-systems environment setup.")
     parser.add_argument("--demo", action="store_true", help="simulated machine in a throwaway home folder")
-    parser.add_argument("--demo-fail", choices=["build", "clone", "ssh", "docker"], help="show an error state in demo mode")
+    parser.add_argument("--demo-fail", choices=["build", "clone", "ssh", "docker", "nvidia"],
+                        help="show an error state in demo mode")
     parser.add_argument("--demo-existing", action="store_true",
                         help="in demo mode, pretend vehicle and core are already cloned")
     parser.add_argument("--demo-speed", type=float, default=1.0, help=argparse.SUPPRESS)

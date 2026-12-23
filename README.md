@@ -9,7 +9,9 @@ Design: [docs/design.md](docs/design.md).
 ## Requirements
 
 - Ubuntu 24.04 (or JetPack 7+ on Jetson) on x86_64 or arm64, with an NVIDIA GPU
-- Docker and the NVIDIA Container Toolkit
+- Docker and the NVIDIA Container Toolkit, with Docker set up to use it (JetPack
+  does this; on PCs run it once, or let the app do it from the system check):
+  `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker`
 - SSH access to the TecnicoFuelCell `autonomous-systems-*` repositories on GitHub
 
 ## Install
@@ -41,7 +43,7 @@ Linux with `packaging/build.sh`.
 python3 -m venv .venv && .venv/bin/pip install -e ".[gui]"
 .venv/bin/tfc-devenman                    # the app
 .venv/bin/tfc-devenman --demo             # simulated machine in a throwaway home folder
-.venv/bin/tfc-devenman --demo --demo-fail build   # also: clone, ssh, docker
+.venv/bin/tfc-devenman --demo --demo-fail build   # also: clone, ssh, docker, nvidia
 .venv/bin/tfc-devenman --demo --demo-existing     # vehicle and core already cloned
 ```
 

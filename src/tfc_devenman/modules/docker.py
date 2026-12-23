@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tfc_devenman import compose
+from tfc_devenman import compose, nvidia
 from tfc_devenman.errors import FriendlyError
 from tfc_devenman.modules import repos as repos_module
 from tfc_devenman.paths import read_text, write_text_atomic
@@ -90,6 +90,13 @@ def check_compose_files(a: ApplyContext) -> None:
         a.fail(a.ctx.errors.describe("Build image", text))
 
 
+def require_gpu(a: ApplyContext) -> None:
+    """The container needs the nvidia runtime; say so before a long build, not after it."""
+    state = nvidia.status(a.ctx.runner)
+    if state in (nvidia.NOT_CONFIGURED, nvidia.MISSING):
+        a.fail(nvidia.error(state))
+
+
 def run_build(ctx: Context, on_line, on_step=None) -> tuple[int, list[str]]:
     """Stream `docker compose build`; returns (exit code, output lines)."""
     lines: list[str] = []
@@ -107,6 +114,7 @@ def run_build(ctx: Context, on_line, on_step=None) -> tuple[int, list[str]]:
 
 def build_action(a: ApplyContext) -> None:
     check_compose_files(a)
+    require_gpu(a)
     code, lines = run_build(a.ctx, a.output, lambda k, m, text: a.progress(k, m, text))
     if code != 0:
         a.fail(a.ctx.errors.describe("Build image", "\n".join(lines)))
@@ -116,6 +124,7 @@ def build_action(a: ApplyContext) -> None:
 def _up_action(new_hash: str):
     def action(a: ApplyContext) -> None:
         check_compose_files(a)
+        require_gpu(a)
         cmd = compose.compose_cmd(a.ctx.resolved, a.ctx.paths, "up", "-d", "--no-build")
         code = a.ctx.runner.stream(cmd, a.output)
         if code != 0:

@@ -33,6 +33,7 @@ def runner() -> FakeRunner:
     # By default nothing exists in Docker yet.
     r.on(["docker", "image", "inspect"], Result(1, "", "Error: No such image"))
     r.on(["docker", "inspect"], Result(1, "", "Error: No such object"))
+    r.on(["docker", "info"], Result(0, '{"nvidia":{},"runc":{}}'))  # Docker set up for NVIDIA GPUs
     return r
 
 

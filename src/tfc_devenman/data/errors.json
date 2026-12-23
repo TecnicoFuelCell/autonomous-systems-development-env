@@ -23,11 +23,12 @@
       "command": "sudo systemctl start docker"
     },
     {
-      "id": "nvidia-runtime",
-      "pattern": "unknown or invalid runtime name: nvidia|could not select device driver .* with capabilities: \\[\\[gpu\\]\\]",
-      "title": "NVIDIA Container Toolkit missing",
-      "fix": "Install the NVIDIA Container Toolkit, then retry.",
-      "help_url": "https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html"
+      "id": "nvidia-not-configured",
+      "pattern": "unknown or invalid runtime name: nvidia|could not select device driver .* with capabilities: \\[\\[gpu\\]\\]|CDI spec not found",
+      "title": "Docker is not set up for NVIDIA GPUs",
+      "fix": "Docker cannot use the NVIDIA Container Toolkit yet. Install it if needed, set Docker up once, then retry.",
+      "command": "sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker",
+      "help_url": "https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html#configuring-docker"
     },
     {
       "id": "no-space",

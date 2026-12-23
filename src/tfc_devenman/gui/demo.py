@@ -96,7 +96,13 @@ class DemoRunner(Runner):
         if c[:2] == ["docker", "info"]:
             if self.fail == "docker":
                 return Result(1, "", "permission denied while trying to connect to the Docker daemon socket")
+            if self.fail == "nvidia":  # toolkit installed, Docker not set up for it
+                return Result(0, '{"runc":{}}')
             return Result(0, '{"nvidia":{},"runc":{}}')
+        if c[:1] == ["pkexec"]:
+            self._sleep(1.0)
+            self.fail = None
+            return Result(0, "INFO Wrote updated config to /etc/docker/daemon.json")
         if c[:2] == ["git", "ls-remote"]:
             self._sleep(0.15)
             if self.fail == "ssh" and c[-1].endswith("autonomous-systems-io.git"):
