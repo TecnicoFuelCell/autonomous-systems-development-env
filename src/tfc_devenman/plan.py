@@ -22,7 +22,7 @@ from tfc_devenman.platform import PlatformInfo
 from tfc_devenman.runner import Runner
 from tfc_devenman.state import State
 
-GROUPS = ("Workspace", "Docker", "Shortcuts")
+GROUPS = ("Settings", "Workspace", "Docker", "Shortcuts")
 
 
 class Status(str, Enum):

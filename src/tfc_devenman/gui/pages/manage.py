@@ -372,7 +372,7 @@ def activity_row(run: activity.Run) -> QWidget:
 # Activity
 # --------------------------------------------------------------------------
 
-GROUP_ICONS = {"Workspace": "workspace", "Docker": "docker", "Shortcuts": "shortcuts"}
+GROUP_ICONS = {"Settings": "settings", "Workspace": "workspace", "Docker": "docker", "Shortcuts": "shortcuts"}
 
 
 class ActivityPage(QWidget):
@@ -426,7 +426,7 @@ class ActivityPage(QWidget):
         if failed and failed.get("error"):
             self.steps_banner.addWidget(w.info_bar(w.SEV_ERROR, failed["error"]["title"], failed["error"]["fix"]))
         w.clear_layout(self.steps_box)
-        for group in ("Workspace", "Docker", "Shortcuts"):
+        for group in GROUP_ICONS:
             tasks = [t for t in run.tasks if t["group"] == group]
             if not tasks:
                 continue
@@ -768,8 +768,7 @@ class ManagePage(QWidget):
         if ops is None:
             self.review.plan()
         else:
-            self.review._planned(ops)
-            self.review.apply()
+            self.review.run_ops(ops)
 
     def _rebuild(self) -> None:
         r = self.model.resolved
@@ -779,7 +778,6 @@ class ManagePage(QWidget):
     def _review_primary(self) -> None:
         state = self.review.state
         if state == "ready":
-            self.model.save()
             self.review.apply()
         elif state == "failed":
             self.review.retry()

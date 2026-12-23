@@ -242,9 +242,17 @@ class SetupModel(QObject):
         b = {k: v for k, v in _flatten(self.saved).items() if not k.startswith(UI_KEYS)}
         return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
 
+    def unsaved(self) -> bool:
+        """Settings differ from the saved file (or nothing is saved yet)."""
+        return not self.has_config or bool(self.pending_keys())
+
     def save(self) -> None:
         cfg.save_overrides(self.paths, self.effective)
-        self.saved = copy.deepcopy(self.overrides)
+        self.mark_saved(self.overrides)
+
+    def mark_saved(self, overrides: dict) -> None:
+        """`overrides` were written to the config file (by save or the Save settings task)."""
+        self.saved = copy.deepcopy(overrides)
         self.has_config = True
         self.paths.draft_file.unlink(missing_ok=True)
         self.wizard_state_file().unlink(missing_ok=True)

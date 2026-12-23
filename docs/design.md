@@ -452,6 +452,16 @@ and show the fix inline.
    same rows show live status, with `ProgressBar`, collapsible log, Retry failed
    and Finish. While the image builds, the build view (below) takes over the
    content area.
+   - Saving the settings is the first task ("Settings · Save settings", caption
+     listing what changes, `modules/settings.py`) whenever they differ from the
+     saved file. Some settings change nothing on the computer until used (`tfc
+     enter` default, a repository's ROS workspace, branch or submodules of a
+     repository already cloned); for them saving is the whole apply, so a
+     pending change never ends in "nothing to change".
+   - The image is rebuilt when its build inputs change: the build records a
+     fingerprint of the platform and build args in state.json
+     (`container.build_hash`); a different fingerprint plans "Rebuild image
+     (build settings changed)" and a container recreate.
 
 Footer: Use recommended, Cancel, Back, Next. After an import, Skip to Review is
 available. Combined steps use `SettingGroup` headers or `Expander`s for advanced

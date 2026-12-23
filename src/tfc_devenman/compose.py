@@ -63,6 +63,13 @@ def config_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
+def build_hash(resolved: Resolved) -> str:
+    """Fingerprint of what the image is built from (Dockerfile per platform, build args)."""
+    build_args = resolved.effective.get("image", {}).get("build_args") or {}
+    data = {"platform": resolved.platform, "build_args": {k: str(v) for k, v in sorted(build_args.items())}}
+    return config_hash(json.dumps(data, sort_keys=True))
+
+
 def compose_files(resolved: Resolved, paths: AppPaths) -> list[Path]:
     repo = resolved.docker_repo
     if repo is None:

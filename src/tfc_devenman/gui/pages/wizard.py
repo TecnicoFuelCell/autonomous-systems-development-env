@@ -103,7 +103,6 @@ class WizardPage(QWidget):
             return
         state = self.review.state
         if state == "ready":
-            self.model.save()
             self.review.apply()
         elif state == "failed":
             self.review.retry()

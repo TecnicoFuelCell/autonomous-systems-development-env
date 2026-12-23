@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import re
 import time
 
@@ -15,9 +16,10 @@ from tfc_devenman.compose import parse_step
 from tfc_devenman.gui import widgets as w
 from tfc_devenman.gui.model import SetupModel
 from tfc_devenman.gui.workers import Bridge, BridgeListener, run_async
+from tfc_devenman.modules import settings as settings_mod
 from tfc_devenman.plan import GROUPS, ApplyBusy, Op, OpResult, Status, apply, build_plan
 
-GROUP_ICONS = {"Workspace": "workspace", "Docker": "docker", "Shortcuts": "shortcuts"}
+GROUP_ICONS = {"Settings": "settings", "Workspace": "workspace", "Docker": "docker", "Shortcuts": "shortcuts"}
 CACHED_RE = re.compile(r"^#(\d+) CACHED$")
 NUM_RE = re.compile(r"^#(\d+) \[")
 
@@ -203,8 +205,10 @@ class TaskRow(w.ElidedRow):
             self.step_label = w.label("", FontRole.Caption, w.SECONDARY)
             self.progress = w.widget_of(w.hbox(self.bar, self.step_label, spacing=12, margins=(76, 0, 16, 8)))
             self.progress.setVisible(False)
-        if op.destructive:
-            self.set_caption("Recreates the container")
+        # What is saved is the point of the Save settings task, so it stays visible.
+        self.default_caption = "Recreates the container" if op.destructive else \
+            op.detail if op.id == settings_mod.OP_ID else None
+        self.set_caption(self.default_caption)
 
     def set_status(self, status: str) -> None:
         self.status.set_status(status)
@@ -231,6 +235,7 @@ class ReviewApplyView(QWidget):
         self.groups: dict[str, w.GroupCard] = {}
         self.notice: tuple | None = None
         self._retry_after_plan = False
+        self._saving: dict | None = None  # settings the Save settings task writes
         self._bridge: Bridge | None = None
 
         self.stack = QStackedWidget()
@@ -284,8 +289,21 @@ class ReviewApplyView(QWidget):
         w.clear_layout(self.group_box)
         self.group_box.addLayout(w.hbox(w.StatusIcon("running", 20), w.label("Checking what needs to change…"),
                                         "stretch", spacing=12))
-        ctx = self.model.context()
-        run_async(lambda: build_plan(ctx), self._planned, self._crashed)
+        m = self.model
+        ctx = m.context()
+        pending = m.pending_keys()
+        save = m.unsaved()
+        snapshot = copy.deepcopy(m.overrides)
+        effective = copy.deepcopy(m.effective)
+
+        def work():
+            ops = build_plan(ctx)
+            if save:
+                ops.insert(0, settings_mod.save_op(m.paths, effective, pending))
+            return ops
+
+        self._saving = snapshot if save else None
+        run_async(work, self._planned, self._crashed)
 
     def _crashed(self, trace: str) -> None:
         was_running = self.state == "running"
@@ -348,7 +366,7 @@ class ReviewApplyView(QWidget):
         self._show_banner(None)
         for row in self.rows.values():
             row.set_status("waiting")
-            row.set_caption("Recreates the container" if row.op.destructive else None)
+            row.set_caption(row.default_caption)
             row.output_btn.setVisible(False)
             row.duration.setText("")
         bridge = Bridge()
@@ -370,6 +388,14 @@ class ReviewApplyView(QWidget):
 
     def retry(self) -> None:
         self.plan(retry=True)
+
+    def run_ops(self, ops: list[Op]) -> None:
+        """Apply a fixed list of tasks (Rebuild image), without saving pending settings."""
+        if self.state == "running":
+            return
+        self._saving = None
+        self._planned(ops)
+        self.apply()
 
     def stop(self) -> None:
         if self.state == "running":
@@ -415,6 +441,9 @@ class ReviewApplyView(QWidget):
     def _op_finished(self, result: OpResult) -> None:
         op = result.op
         self.results[op.id] = result
+        if op.id == settings_mod.OP_ID and result.status == Status.DONE and self._saving is not None:
+            self.model.mark_saved(self._saving)
+            self._saving = None
         row = self.rows.get(op.id)
         if row:
             row.set_status(result.status.value)
@@ -427,7 +456,7 @@ class ReviewApplyView(QWidget):
             elif result.status == Status.BLOCKED:
                 row.set_caption("Blocked")
             else:
-                row.set_caption(None)
+                row.set_caption(None if op.destructive else row.default_caption)
                 row.output_btn.setVisible(op.id == "docker:build" and bool(self.outputs.get(op.id)))
             if result.status in (Status.DONE, Status.WARNING, Status.FAILED):
                 row.duration.setText(fmt_elapsed(result.duration))

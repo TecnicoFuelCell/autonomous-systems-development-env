@@ -65,9 +65,13 @@ def plan(ctx: Context, earlier: list[Op]) -> list[Op]:
         ops.append(Op(OVERRIDE_ID, "Docker", "Container settings",
                       ctx.paths.short(ctx.paths.compose_override), "modify", write_override))
 
-    build_needed = not image_exists(ctx)
+    built_from = ctx.state.section("container").get("build_hash")
+    stale = built_from is not None and built_from != compose.build_hash(resolved)
+    build_needed = stale or not image_exists(ctx)
     if build_needed:
-        ops.append(Op(BUILD_ID, "Docker", "Build image", resolved.image, "create", build_action,
+        title, detail = ("Rebuild image", f"{resolved.image} (build settings changed)") if stale \
+            else ("Build image", resolved.image)
+        ops.append(Op(BUILD_ID, "Docker", title, detail, "create", build_action,
                       repo_dep + tuple(o.id for o in ops)))
 
     status = container_status(ctx)
@@ -118,7 +122,9 @@ def build_action(a: ApplyContext) -> None:
     code, lines = run_build(a.ctx, a.output, lambda k, m, text: a.progress(k, m, text))
     if code != 0:
         a.fail(a.ctx.errors.describe("Build image", "\n".join(lines)))
-    a.ctx.state.section("container")["image"] = a.ctx.resolved.image
+    section = a.ctx.state.section("container")
+    section["image"] = a.ctx.resolved.image
+    section["build_hash"] = compose.build_hash(a.ctx.resolved)
 
 
 def _up_action(new_hash: str):

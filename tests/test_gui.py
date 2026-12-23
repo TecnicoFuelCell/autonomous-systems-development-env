@@ -162,6 +162,38 @@ def test_overlays_keep_an_arrow_cursor_when_the_frame_leaves_a_resize_cursor(app
     win.close()
 
 
+def test_settings_without_system_changes_are_saved_by_apply(app, home):
+    from tfc_devenman.gui.window import MainWindow
+
+    m = make_model(home)
+    win = MainWindow(m, demo=True)
+    win.show()
+    assert wait_until(lambda: win.start_page.start.isEnabled())
+    win.start_page.start.click()
+    win.wizard.go(3)
+    review = win.wizard.review
+    assert wait_until(lambda: review.state == "ready")
+    assert review.ops[0].id == "settings:save"  # first run: the settings are saved by the apply
+    win.wizard.primary.click()
+    assert wait_until(lambda: review.state == "done", 60), review.state
+    assert m.has_config and m.pending_keys() == []
+    win.wizard.primary.click()
+
+    manage = win.manage
+    m.set("container.default_enter", "simulation")
+    m.set("repos.vehicle.workspace", "ros2_ws_other")
+    assert manage.pending_box.isVisible()
+    manage._open_review()
+    assert wait_until(lambda: manage.review.state == "ready", 10), manage.review.state
+    assert [op.id for op in manage.review.ops] == ["settings:save"]
+    assert "tfc enter default: simulation" in manage.review.ops[0].detail
+    manage._review_primary()
+    assert wait_until(lambda: manage.review.state == "done", 10), manage.review.state
+    assert m.pending_keys() == []
+    assert make_model(home).get("container.default_enter") == "simulation"
+    win.close()
+
+
 def test_failed_build_offers_retry(app, home):
     from tfc_devenman.gui.window import MainWindow
 
