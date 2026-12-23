@@ -1,13 +1,8 @@
-# tfc-asdev
+# Development environment manager
 
-**Autonomous Environment Manager** (`tfc-asdev`, command `tfc`): development
-environment installer and manager for the TecnicoFuelCell
-autonomous-systems repositories, for Linux machines with an NVIDIA GPU: x86_64
-PCs or arm64 machines (Jetson with JetPack 7+ and other NVIDIA arm64 systems).
+**Autonomous Environment Manager** (`tfc-asdev`, command `tfc`): development environment installer and manager for the autonomous-systems repositories, for Linux machines with an NVIDIA GPU: x86_64 PCs or arm64 machines (Jetson with JetPack 7+ and other NVIDIA arm64 systems).
 
-It sets up a folder layout, clones the repositories over SSH, builds the Docker
-image, creates the container and adds terminal and desktop shortcuts. Every
-choice is saved and can be changed later in the app or with the `tfc` command.
+It sets up a folder layout, clones the repositories over SSH, builds the Docker image, creates the container and adds terminal and desktop shortcuts. Every choice is saved and can be changed later in the app or with the `tfc` command.
 
 Design: [docs/design.md](docs/design.md).
 
@@ -22,12 +17,12 @@ Design: [docs/design.md](docs/design.md).
 No Python or root needed:
 
 ```bash
-curl -fsSL https://github.com/TecnicoFuelCell/autonomous-systems-development-env/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/TecnicoFuelCell/autonomous-systems-environment-manager/releases/latest/download/install.sh | bash
 ```
 
 Or download `tfc-asdev-linux-x86_64.tar.gz` (PCs) or
 `tfc-asdev-linux-aarch64.tar.gz` (Jetson, arm64) from the
-[releases](https://github.com/TecnicoFuelCell/autonomous-systems-development-env/releases),
+[releases](https://github.com/TecnicoFuelCell/autonomous-systems-environment-manager/releases),
 extract it and run `tfc-asdev/tfc-asdev`; the app offers to install itself.
 Either way it lands in `~/.local/share/tfc-asdev`, with an app-menu entry and
 `tfc-asdev` in `~/.local/bin`. Remove it with `tfc uninstall-app` or from
@@ -83,8 +78,7 @@ tfc config import mine.tfc.json
 python -m venv .venv
 .venv/bin/pip install -e ".[dev,gui]"   # Windows: .venv\Scripts\pip
 .venv/bin/python -m pytest
-.venv/bin/python tools/gui_snapshots.py [--theme dark] [--fail build] [--scale 1.3]
 ```
 
-`tools/gui_snapshots.py` drives the app in demo mode through every main screen
-and saves screenshots to `design/app/` (it also fails on any error).
+Helper scripts (screenshots, icon and mockup rendering) are kept outside the
+repository.

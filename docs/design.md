@@ -31,9 +31,9 @@ content as a workaround; the proper fix belongs in FluentQt.
 ## Visual direction (approved)
 
 Hybrid of three concepts, recorded in `design/design-brief.json` (validator:
-PASS). The current target screens are in `design/direction/` (revision 2,
-regenerate with `design/concepts/render_direction.py`); the original concept
-mockups are in `design/concepts/` (`render_concepts.py`).
+PASS). The current target screens are in `design/direction/` (revision 2);
+the original concept mockups are in `design/concepts/`. Their render scripts
+live outside the repo (`../tfc-asdev-tools/`).
 
 Revision 2 rules (product-owner feedback: too much text, accent too bright):
 

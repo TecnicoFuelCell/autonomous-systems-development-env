@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Install tfc-asdev for the current user (no root, no Python needed):
-#   curl -fsSL https://github.com/TecnicoFuelCell/autonomous-systems-development-env/releases/latest/download/install.sh | bash
+#   curl -fsSL https://github.com/TecnicoFuelCell/autonomous-systems-environment-manager/releases/latest/download/install.sh | bash
 # A specific version:
 #   curl -fsSL .../install.sh | bash -s -- --version v0.2.0
 set -euo pipefail
 
-REPO="TecnicoFuelCell/autonomous-systems-development-env"
+REPO="TecnicoFuelCell/autonomous-systems-environment-manager"
 
 fail() { echo "tfc-asdev: $*" >&2; exit 1; }
 

@@ -53,9 +53,11 @@ See "Not done yet" in the design doc for the remaining work.
   `manage`).
 - Run tests: `.venv\Scripts\python -m pytest` (Windows) or
   `.venv/bin/python -m pytest`. GUI screenshots:
-  `.venv\Scripts\python tools\gui_snapshots.py` (`--run-states` for the
-  running/result/interrupted states; compare with
+  `.venv\Scripts\python ..\tfc-asdev-tools\gui_snapshots.py` (`--run-states`
+  for the running/result/interrupted states; compare with
   `design/direction/` mockups after any visual change).
+- Keep auxiliary scripts (screenshots, icon/mockup rendering, one-off helpers)
+  out of the repo, in `../tfc-asdev-tools/`.
 
 ## Key decisions
 
@@ -107,6 +109,9 @@ This folder sits next to the related repos in the parent workspace:
   `../Fluent-Qt/.agents/skills/build-fluentqt-gui/SKILL.md`, component catalog
   query script in its `scripts/`, Python API list in
   `../Fluent-Qt/bindings/pyside6/api-manifest.json`)
+- `../tfc-asdev-tools` (not in git: `gui_snapshots.py` screenshots in demo
+  mode, `render_icon.py` for `data/tfc-asdev.png`, `render_concepts.py` /
+  `render_direction.py` for the design mockups; they write into this repo)
 - `../branding` (TFC logos: `autonomous-systems-logo*.svg` with the wordmark;
   `autonomous-systems-icon*.svg/png` and `-mark*.svg` without it, centered for
   icons. The app paints the same framing in `gui/widgets.py` `paint_mark`.)
