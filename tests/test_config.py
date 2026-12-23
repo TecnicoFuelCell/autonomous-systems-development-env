@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from tfc_asdev import config as cfg
+from tfc_devenman import config as cfg
 
 
 def resolve(home: Path, overrides: dict | None = None, platform: str | None = "x86"):
@@ -171,7 +171,7 @@ def test_container_path_for(home):
 def test_export_is_portable_and_import_round_trips(home):
     overrides = {"platform": "arm", "layout": {"root": str(home / "work")}, "ui": {"theme": "dark"}}
     exported = cfg.export_config(overrides, home, platform="x86", hostname="pc")
-    assert exported["kind"] == "tfc-asdev-config"
+    assert exported["kind"] == "tfc-devenman-config"
     assert exported["config"]["layout"]["root"] == "~/work"
     assert "platform" not in exported["config"]
     with_machine = cfg.export_config(overrides, home, machine=True)
@@ -183,6 +183,6 @@ def test_export_is_portable_and_import_round_trips(home):
 
 def test_import_rejects_other_files():
     _, issues = cfg.import_config({"hello": 1})
-    assert issues and "not a tfc-asdev" in issues[0].message
-    _, issues = cfg.import_config({"kind": "tfc-asdev-config", "version": 99, "config": {}})
+    assert issues and "not a tfc-devenman" in issues[0].message
+    _, issues = cfg.import_config({"kind": "tfc-devenman-config", "version": 99, "config": {}})
     assert issues and "newer" in issues[0].message

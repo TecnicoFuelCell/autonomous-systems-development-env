@@ -1,11 +1,11 @@
 # AGENTS.md
 
-`tfc-asdev` (autonomous systems development) is a Linux desktop app plus CLI
+`tfc-devenman` (development environment manager) is a Linux desktop app plus CLI
 that sets up and manages a developer's environment for the TecnicoFuelCell
 autonomous-systems repositories: folder layout, SSH clones, Docker image and
 containers, shell shortcuts and desktop launchers, with all preferences saved
 and editable later. Its display name is "Autonomous Environment Manager"
-(`APP_NAME` in `src/tfc_asdev/__init__.py`); "TFC Autonomous Systems" is the
+(`APP_NAME` in `src/tfc_devenman/__init__.py`); "TFC Autonomous Systems" is the
 department, not the app.
 
 Read [docs/design.md](docs/design.md) before making changes. It records the
@@ -16,10 +16,10 @@ changes.
 
 Design and visual direction approved (see "Visual direction" in the design
 doc and `design/design-brief.json`). Core and the `tfc` CLI are implemented
-(`src/tfc_asdev/`, tests in `tests/`). The compose split is committed on local
+(`src/tfc_devenman/`, tests in `tests/`). The compose split is committed on local
 branch `main` of `autonomous-systems-docker` (staged for the user's review,
 not pushed): `Dockerfile.x86` / `Dockerfile.arm`, `compose.x86.yaml` /
-`compose.arm.yaml`. The GUI (`src/tfc_asdev/gui/`) has
+`compose.arm.yaml`. The GUI (`src/tfc_devenman/gui/`) has
 the start screen, wizard, Review & apply with build view, and management pages.
 See "Not done yet" in the design doc for the remaining work.
 
@@ -39,9 +39,9 @@ See "Not done yet" in the design doc for the remaining work.
 - `compose.py`: override rendering and compose commands; `enter.py`: tfc enter.
 - `runner.py`: all external commands go through `Runner`; tests use
   `FakeRunner`.
-- `activity.py`: run history (`~/.local/state/tfc-asdev/logs/*.json`).
-- `entry.py`: entry of the downloaded bundle (`tfc-asdev` = app,
-  `tfc-asdev cli ...` = CLI). `install.py`: install/uninstall the bundle for the
+- `activity.py`: run history (`~/.local/state/tfc-devenman/logs/*.json`).
+- `entry.py`: entry of the downloaded bundle (`tfc-devenman` = app,
+  `tfc-devenman cli ...` = CLI). `install.py`: install/uninstall the bundle for the
   user and the `tfc` command path generated launchers use. Packaging lives in
   `packaging/` (PyInstaller spec, `build.sh`, `install.sh`); releases in
   `.github/workflows/release.yml`. See "Packaging" in the design doc.
@@ -53,11 +53,11 @@ See "Not done yet" in the design doc for the remaining work.
   `manage`).
 - Run tests: `.venv\Scripts\python -m pytest` (Windows) or
   `.venv/bin/python -m pytest`. GUI screenshots:
-  `.venv\Scripts\python ..\tfc-asdev-tools\gui_snapshots.py` (`--run-states`
+  `.venv\Scripts\python ..\tfc-devenman-tools\gui_snapshots.py` (`--run-states`
   for the running/result/interrupted states; compare with
   `design/direction/` mockups after any visual change).
 - Keep auxiliary scripts (screenshots, icon/mockup rendering, one-off helpers)
-  out of the repo, in `../tfc-asdev-tools/`.
+  out of the repo, in `../tfc-devenman-tools/`.
 
 ## Key decisions
 
@@ -71,11 +71,11 @@ See "Not done yet" in the design doc for the remaining work.
 - One container per user. Container paths are fixed (`/workspace`,
   `/data/...`); host paths are configurable. `tfc enter <repo-id>` enters a
   repo's ROS workspace; no argument uses the configured default (`vehicle`).
-- Repositories are data: the catalog `src/tfc_asdev/data/repos.json` holds
+- Repositories are data: the catalog `src/tfc_devenman/data/repos.json` holds
   ids, URLs, branches, folders and workspace paths. Never hardcode repo
   details in code; the user config can override entries or add repos.
 - Existing clones in the repositories folder are detected by remote URL and
-  used as they are (`clones.py`); containers not created by tfc-asdev are
+  used as they are (`clones.py`); containers not created by tfc-devenman are
   flagged. The image is built locally (no registry pull yet).
 - `autonomous-systems-docker` has a single `main` branch (`Dockerfile.x86`,
   `Dockerfile.arm`, compose overlays per architecture); `jetson` and `desktop`
@@ -90,12 +90,12 @@ See "Not done yet" in the design doc for the remaining work.
 - Errors follow one system (see "Error feedback" in the design doc): same
   icons/colors per severity, feedback closest to the cause, one run-level
   Retry. Friendly messages come from the data catalog
-  `src/tfc_asdev/data/errors.json`, shared by the GUI and the CLI.
+  `src/tfc_devenman/data/errors.json`, shared by the GUI and the CLI.
 - Core and the `tfc` CLI use only the Python standard library (no Qt). The GUI
   uses PySide6 + FluentQt. Users get one PyInstaller bundle per architecture
-  (no system Python); never hardcode `sys.executable -m tfc_asdev` in generated
+  (no system Python); never hardcode `sys.executable -m tfc_devenman` in generated
   files, use `install.tfc_command(paths)` / `ctx.tfc_command`.
-- CLI command name is `tfc`; app/package name is `tfc-asdev`.
+- CLI command name is `tfc`; app/package name is `tfc-devenman`.
 
 ## Workspace layout
 
@@ -109,8 +109,8 @@ This folder sits next to the related repos in the parent workspace:
   `../Fluent-Qt/.agents/skills/build-fluentqt-gui/SKILL.md`, component catalog
   query script in its `scripts/`, Python API list in
   `../Fluent-Qt/bindings/pyside6/api-manifest.json`)
-- `../tfc-asdev-tools` (not in git: `gui_snapshots.py` screenshots in demo
-  mode, `render_icon.py` for `data/tfc-asdev.png`, `render_concepts.py` /
+- `../tfc-devenman-tools` (not in git: `gui_snapshots.py` screenshots in demo
+  mode, `render_icon.py` for `data/tfc-devenman.png`, `render_concepts.py` /
   `render_direction.py` for the design mockups; they write into this repo)
 - `../branding` (TFC logos: `autonomous-systems-logo*.svg` with the wordmark;
   `autonomous-systems-icon*.svg/png` and `-mark*.svg` without it, centered for

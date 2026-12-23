@@ -1,3 +1,3 @@
-from tfc_asdev.entry import main
+from tfc_devenman.entry import main
 
 raise SystemExit(main())

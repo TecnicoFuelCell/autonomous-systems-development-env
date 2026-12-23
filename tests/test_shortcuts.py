@@ -1,5 +1,5 @@
-from tfc_asdev.modules import desktop, shell
-from tfc_asdev.plan import apply, build_plan
+from tfc_devenman.modules import desktop, shell
+from tfc_devenman.plan import apply, build_plan
 
 from conftest import make_ctx
 
@@ -55,7 +55,7 @@ def test_desktop_launcher_on_and_off(paths, runner):
     entry = paths.applications_dir / "tfc-autonomous.desktop"
     assert entry.exists() and (paths.desktop_dir / "tfc-autonomous.desktop").exists()
     text = entry.read_text()
-    assert "Terminal=true" in text and "tfc_asdev enter" in text
+    assert "Terminal=true" in text and "tfc_devenman enter" in text
 
     off = make_ctx(paths, runner)
     ops = only(build_plan(off), "desktop:")

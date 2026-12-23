@@ -2,10 +2,10 @@ import json
 
 import pytest
 
-from tfc_asdev import cli, enter
-from tfc_asdev.errors import ErrorCatalog, TaskError
-from tfc_asdev.modules import checks
-from tfc_asdev.runner import FakeRunner, Result
+from tfc_devenman import cli, enter
+from tfc_devenman.errors import ErrorCatalog, TaskError
+from tfc_devenman.modules import checks
+from tfc_devenman.runner import FakeRunner, Result
 
 from conftest import DESKTOP, make_ctx
 
@@ -84,7 +84,7 @@ def test_checks_all_good(ctx):
 def test_cli_config_set_reset_export_import(home, tmp_path, capsys):
     base = ["--home", str(home), "config"]
     assert cli.main(base + ["set", "container.default_enter", "simulation"]) == 0
-    saved = json.loads((home / ".config" / "tfc-asdev" / "config.json").read_text())
+    saved = json.loads((home / ".config" / "tfc-devenman" / "config.json").read_text())
     assert saved == {"version": 1, "container": {"default_enter": "simulation"}}
 
     assert cli.main(base + ["set", "container.name", "TFC autonomous"]) == 2
@@ -93,14 +93,14 @@ def test_cli_config_set_reset_export_import(home, tmp_path, capsys):
     out_file = tmp_path / "mine.tfc.json"
     assert cli.main(base + ["export", str(out_file)]) == 0
     assert cli.main(base + ["reset"]) == 0
-    assert json.loads((home / ".config" / "tfc-asdev" / "config.json").read_text()) == {"version": 1}
+    assert json.loads((home / ".config" / "tfc-devenman" / "config.json").read_text()) == {"version": 1}
     assert cli.main(base + ["import", str(out_file)]) == 0
-    saved = json.loads((home / ".config" / "tfc-asdev" / "config.json").read_text())
+    saved = json.loads((home / ".config" / "tfc-devenman" / "config.json").read_text())
     assert saved["container"]["default_enter"] == "simulation"
 
 
 def test_detect_architecture(tmp_path):
-    from tfc_asdev import platform
+    from tfc_devenman import platform
     r = FakeRunner().on(["nvidia-smi"], Result(0, "NVIDIA GH200 480GB\n"))
     tegra = tmp_path / "nv_tegra_release"
     info = platform.detect(r, machine="aarch64", tegra_release=tegra)
@@ -114,7 +114,7 @@ def test_detect_architecture(tmp_path):
 
 
 def test_arm_without_gpu_fails_the_check(ctx):
-    from tfc_asdev.platform import PlatformInfo
+    from tfc_devenman.platform import PlatformInfo
     r = FakeRunner().on(["docker", "info"], Result(0, '{"nvidia":{}}'))
     results = {c.id: c for c in checks.run_checks(r, ErrorCatalog.load(), PlatformInfo("arm", "aarch64", None, "arm64"),
                                                   ctx.resolved.enabled_repos)}
@@ -125,7 +125,7 @@ def test_arm_without_gpu_fails_the_check(ctx):
 
 
 def test_container_status_ignores_other_objects_and_ownership(ctx):
-    from tfc_asdev.modules import docker
+    from tfc_devenman.modules import docker
     r = FakeRunner().on(["docker", "inspect", "--type", "container"], Result(0, "running\n"))
     ctx.runner = r
     assert docker.container_status(ctx) == "running"
@@ -136,7 +136,7 @@ def test_container_status_ignores_other_objects_and_ownership(ctx):
 
 
 def test_list_branches_sorts_main_first():
-    from tfc_asdev.modules import docker
+    from tfc_devenman.modules import docker
     r = FakeRunner().on(["git", "ls-remote"], Result(0, "a\trefs/heads/feat/x\nb\trefs/heads/main\nc\trefs/heads/dev\n"))
     assert docker.list_branches(r, "git@github.com:T/x.git") == (["main", "dev", "feat/x"], "")
     r = FakeRunner().on(["git", "ls-remote"], Result(128, "", "Permission denied (publickey)"))

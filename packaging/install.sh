@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install tfc-asdev for the current user (no root, no Python needed):
+# Install tfc-devenman for the current user (no root, no Python needed):
 #   curl -fsSL https://github.com/TecnicoFuelCell/autonomous-systems-environment-manager/releases/latest/download/install.sh | bash
 # A specific version:
 #   curl -fsSL .../install.sh | bash -s -- --version v0.2.0
@@ -7,7 +7,7 @@ set -euo pipefail
 
 REPO="TecnicoFuelCell/autonomous-systems-environment-manager"
 
-fail() { echo "tfc-asdev: $*" >&2; exit 1; }
+fail() { echo "tfc-devenman: $*" >&2; exit 1; }
 
 version=""
 while [ $# -gt 0 ]; do
@@ -18,7 +18,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ "$(uname -s)" = Linux ] || fail "tfc-asdev runs on Linux (Ubuntu 24.04 or JetPack 7)."
+[ "$(uname -s)" = Linux ] || fail "tfc-devenman runs on Linux (Ubuntu 24.04 or JetPack 7)."
 case "$(uname -m)" in
   x86_64 | amd64) arch=x86_64 ;;
   aarch64 | arm64) arch=aarch64 ;;
@@ -35,7 +35,7 @@ if [ -n "$version" ]; then
 else
   base="https://github.com/$REPO/releases/latest/download"
 fi
-archive="tfc-asdev-linux-$arch.tar.gz"
+archive="tfc-devenman-linux-$arch.tar.gz"
 
 download() {
   if command -v curl >/dev/null; then
@@ -57,4 +57,4 @@ download "$base/SHA256SUMS" "$tmp/SHA256SUMS" || fail "could not download the ch
   || fail "the download is damaged (checksum mismatch). Run the command again."
 
 tar -xzf "$tmp/$archive" -C "$tmp"
-"$tmp/tfc-asdev/tfc-asdev" cli install-app
+"$tmp/tfc-devenman/tfc-devenman" cli install-app

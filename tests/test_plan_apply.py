@@ -1,5 +1,5 @@
-from tfc_asdev.plan import Status, apply, build_plan
-from tfc_asdev.runner import Result
+from tfc_devenman.plan import Status, apply, build_plan
+from tfc_devenman.runner import Result
 
 from conftest import add_compose_files, fake_clone, make_ctx
 
@@ -39,7 +39,7 @@ def test_full_apply_then_nothing_left(ctx, runner, paths):
     assert (paths.home / "tfc-autonomous" / "data" / "rosbags").is_dir()
     assert paths.compose_override.exists()
     assert (paths.bin_dir / "tfc").exists()
-    assert "# >>> tfc-asdev >>>" in paths.bashrc.read_text()
+    assert "# >>> tfc-devenman >>>" in paths.bashrc.read_text()
 
     # Docker now reports the image and container; the saved hash matches.
     runner.on(["docker", "image", "inspect"], Result(0, "[]"))

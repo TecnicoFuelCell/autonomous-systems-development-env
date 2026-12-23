@@ -12,9 +12,9 @@ import fluentqt  # noqa: E402
 from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from tfc_asdev.gui.demo import DEMO_PLATFORM, DemoRunner  # noqa: E402
-from tfc_asdev.gui.model import SetupModel  # noqa: E402
-from tfc_asdev.paths import AppPaths  # noqa: E402
+from tfc_devenman.gui.demo import DEMO_PLATFORM, DemoRunner  # noqa: E402
+from tfc_devenman.gui.model import SetupModel  # noqa: E402
+from tfc_devenman.paths import AppPaths  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -73,7 +73,7 @@ def test_preferences_save_immediately(app, home):
 
 
 def test_splash_dismisses_into_the_app(app, home):
-    from tfc_asdev.gui.window import MainWindow
+    from tfc_devenman.gui.window import MainWindow
 
     win = MainWindow(demo=True)
     win.show()
@@ -87,7 +87,7 @@ def test_splash_dismisses_into_the_app(app, home):
 
 
 def test_first_run_end_to_end(app, home):
-    from tfc_asdev.gui.window import MainWindow
+    from tfc_devenman.gui.window import MainWindow
 
     m = make_model(home)
     win = MainWindow(m, demo=True)
@@ -108,8 +108,8 @@ def test_first_run_end_to_end(app, home):
 
 
 def test_running_apply_stays_visible_and_is_the_only_one(app, home):
-    from tfc_asdev.gui.window import MainWindow
-    from tfc_asdev.state import State
+    from tfc_devenman.gui.window import MainWindow
+    from tfc_devenman.state import State
 
     m = make_model(home)
     m.save()
@@ -143,7 +143,7 @@ def test_overlays_keep_an_arrow_cursor_when_the_frame_leaves_a_resize_cursor(app
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QWidget
 
-    from tfc_asdev.gui.window import MainWindow
+    from tfc_devenman.gui.window import MainWindow
 
     win = MainWindow(make_model(home), demo=True)
     win.show()
@@ -163,7 +163,7 @@ def test_overlays_keep_an_arrow_cursor_when_the_frame_leaves_a_resize_cursor(app
 
 
 def test_failed_build_offers_retry(app, home):
-    from tfc_asdev.gui.window import MainWindow
+    from tfc_devenman.gui.window import MainWindow
 
     m = make_model(home, fail="build")
     win = MainWindow(m, demo=True)

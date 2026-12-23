@@ -4,13 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from tfc_asdev import config as cfg
-from tfc_asdev.errors import ErrorCatalog
-from tfc_asdev.paths import AppPaths
-from tfc_asdev.plan import Context
-from tfc_asdev.platform import PlatformInfo
-from tfc_asdev.runner import FakeRunner, Result
-from tfc_asdev.state import State
+from tfc_devenman import config as cfg
+from tfc_devenman.errors import ErrorCatalog
+from tfc_devenman.paths import AppPaths
+from tfc_devenman.plan import Context
+from tfc_devenman.platform import PlatformInfo
+from tfc_devenman.runner import FakeRunner, Result
+from tfc_devenman.state import State
 
 DESKTOP = PlatformInfo("x86", "x86_64", "NVIDIA GeForce RTX 3060", "x86 (x86_64)")
 
@@ -43,7 +43,7 @@ def make_ctx(paths: AppPaths, runner: FakeRunner, overrides: dict | None = None,
     problems = cfg.errors_only(cfg.validate(resolved, issues))
     assert not problems, problems
     return Context(resolved=resolved, paths=paths, state=State.load(paths), runner=runner,
-                   errors=ErrorCatalog.load(), platform=platform, tfc_command=["/usr/bin/python3", "-m", "tfc_asdev"])
+                   errors=ErrorCatalog.load(), platform=platform, tfc_command=["/usr/bin/python3", "-m", "tfc_devenman"])
 
 
 @pytest.fixture

@@ -1,6 +1,6 @@
 {
   "contract_version": 4,
-  "application": "tfc-asdev",
+  "application": "tfc-devenman",
   "profile": "full",
   "author_id": "agent-cursor",
   "recipe_id": "focused-utility",

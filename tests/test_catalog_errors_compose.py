@@ -1,6 +1,6 @@
-from tfc_asdev import compose, config as cfg
-from tfc_asdev.catalog import effective_repos, load_catalog
-from tfc_asdev.errors import ErrorCatalog
+from tfc_devenman import compose, config as cfg
+from tfc_devenman.catalog import effective_repos, load_catalog
+from tfc_devenman.errors import ErrorCatalog
 
 
 def test_catalog_overrides_and_extras():

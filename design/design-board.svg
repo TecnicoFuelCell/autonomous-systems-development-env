@@ -39,7 +39,7 @@
         </style>
 <rect width="1920" height="1018" class="background"/>
 <text x="24" y="34" class="eyebrow">FLUENTQT HUMAN ART-DIRECTION REVIEW</text>
-<text x="24" y="76" class="board-title">tfc-asdev</text>
+<text x="24" y="76" class="board-title">tfc-devenman</text>
 <text x="24" y="108" class="board-subtitle">Primary object: The user's development environment: folders, repository clones, the Docker image and the single container</text>
 <text x="24" y="134" class="board-subtitle">Impression: Trustworthy: every change is listed before and while it happens · Calm during a long build: progress is legible at a glance · Technical but not intimidating: real paths and commands, explained in plain words · Tempo: Mostly waiting and occasional checking during a 10 to 40 minute first setup; rare quick edits afterwards</text>
 <text x="1896" y="58" class="approval">Decision: APPROVED</text>

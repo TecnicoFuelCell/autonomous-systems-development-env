@@ -1,6 +1,6 @@
 # Development environment manager
 
-**Autonomous Environment Manager** (`tfc-asdev`, command `tfc`): development environment installer and manager for the autonomous-systems repositories, for Linux machines with an NVIDIA GPU: x86_64 PCs or arm64 machines (Jetson with JetPack 7+ and other NVIDIA arm64 systems).
+**Autonomous Environment Manager** (`tfc-devenman`, command `tfc`): development environment installer and manager for the autonomous-systems repositories, for Linux machines with an NVIDIA GPU: x86_64 PCs or arm64 machines (Jetson with JetPack 7+ and other NVIDIA arm64 systems).
 
 It sets up a folder layout, clones the repositories over SSH, builds the Docker image, creates the container and adds terminal and desktop shortcuts. Every choice is saved and can be changed later in the app or with the `tfc` command.
 
@@ -20,17 +20,17 @@ No Python or root needed:
 curl -fsSL https://github.com/TecnicoFuelCell/autonomous-systems-environment-manager/releases/latest/download/install.sh | bash
 ```
 
-Or download `tfc-asdev-linux-x86_64.tar.gz` (PCs) or
-`tfc-asdev-linux-aarch64.tar.gz` (Jetson, arm64) from the
+Or download `tfc-devenman-linux-x86_64.tar.gz` (PCs) or
+`tfc-devenman-linux-aarch64.tar.gz` (Jetson, arm64) from the
 [releases](https://github.com/TecnicoFuelCell/autonomous-systems-environment-manager/releases),
-extract it and run `tfc-asdev/tfc-asdev`; the app offers to install itself.
-Either way it lands in `~/.local/share/tfc-asdev`, with an app-menu entry and
-`tfc-asdev` in `~/.local/bin`. Remove it with `tfc uninstall-app` or from
+extract it and run `tfc-devenman/tfc-devenman`; the app offers to install itself.
+Either way it lands in `~/.local/share/tfc-devenman`, with an app-menu entry and
+`tfc-devenman` in `~/.local/bin`. Remove it with `tfc uninstall-app` or from
 Settings (your settings, repositories and container stay).
 
 ## Releasing
 
-Set `__version__` in `src/tfc_asdev/__init__.py`, commit, then push a matching
+Set `__version__` in `src/tfc_devenman/__init__.py`, commit, then push a matching
 tag (`git tag v0.1.0 && git push origin v0.1.0`). The Release workflow builds
 both architectures, tests the bundles and publishes them. Build locally on
 Linux with `packaging/build.sh`.
@@ -39,10 +39,10 @@ Linux with `packaging/build.sh`.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e ".[gui]"
-.venv/bin/tfc-asdev                    # the app
-.venv/bin/tfc-asdev --demo             # simulated machine in a throwaway home folder
-.venv/bin/tfc-asdev --demo --demo-fail build   # also: clone, ssh, docker
-.venv/bin/tfc-asdev --demo --demo-existing     # vehicle and core already cloned
+.venv/bin/tfc-devenman                    # the app
+.venv/bin/tfc-devenman --demo             # simulated machine in a throwaway home folder
+.venv/bin/tfc-devenman --demo --demo-fail build   # also: clone, ssh, docker
+.venv/bin/tfc-devenman --demo --demo-existing     # vehicle and core already cloned
 ```
 
 Demo mode runs anywhere (also Windows/macOS) and never touches your real
@@ -51,7 +51,7 @@ home folder, Docker or git.
 ## Command line
 
 With the installed app, `tfc` is available once Shortcuts are applied
-(otherwise run `tfc-asdev cli <command>`). From source:
+(otherwise run `tfc-devenman cli <command>`). From source:
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e .

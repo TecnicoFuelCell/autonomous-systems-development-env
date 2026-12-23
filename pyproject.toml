@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "tfc-asdev"
+name = "tfc-devenman"
 dynamic = ["version"]
 description = "Development environment installer and manager for the TecnicoFuelCell autonomous-systems repositories"
 readme = "README.md"
@@ -17,19 +17,19 @@ dev = ["pytest>=8"]
 bundle = ["pyinstaller>=6.10"]
 
 [project.scripts]
-tfc = "tfc_asdev.cli:main"
+tfc = "tfc_devenman.cli:main"
 
 [project.gui-scripts]
-tfc-asdev = "tfc_asdev.gui.main:main"
+tfc-devenman = "tfc_devenman.gui.main:main"
 
 [tool.setuptools.dynamic]
-version = { attr = "tfc_asdev.__version__" }
+version = { attr = "tfc_devenman.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-tfc_asdev = ["data/*.json", "data/*.png"]
+tfc_devenman = ["data/*.json", "data/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

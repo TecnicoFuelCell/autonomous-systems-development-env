@@ -1,6 +1,6 @@
-from tfc_asdev import clones
-from tfc_asdev.plan import Status, apply, build_plan
-from tfc_asdev.runner import FakeRunner, Result
+from tfc_devenman import clones
+from tfc_devenman.plan import Status, apply, build_plan
+from tfc_devenman.runner import FakeRunner, Result
 
 from conftest import fake_clone, make_ctx
 

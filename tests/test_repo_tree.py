@@ -1,5 +1,5 @@
-from tfc_asdev import repo_tree
-from tfc_asdev.runner import FakeRunner, Result
+from tfc_devenman import repo_tree
+from tfc_devenman.runner import FakeRunner, Result
 
 SIM_TREE = "\n".join([
     "040000 tree a1\t.github",

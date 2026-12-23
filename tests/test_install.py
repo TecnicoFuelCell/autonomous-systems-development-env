@@ -4,10 +4,10 @@ import sys
 
 import pytest
 
-from tfc_asdev import config as cfg, entry, install
-from tfc_asdev.modules import shell
-from tfc_asdev.runlock import RunLock
-from tfc_asdev.state import State
+from tfc_devenman import config as cfg, entry, install
+from tfc_devenman.modules import shell
+from tfc_devenman.runlock import RunLock
+from tfc_devenman.state import State
 
 from conftest import DESKTOP
 
@@ -52,7 +52,7 @@ def test_new_versions_keep_the_previous_one_and_replace_in_place(paths, tmp_path
 
 
 def test_install_refuses_non_bundles_and_waits_for_a_running_apply(paths, tmp_path):
-    with pytest.raises(install.InstallError, match="not a tfc-asdev download"):
+    with pytest.raises(install.InstallError, match="not a tfc-devenman download"):
         install.install(paths, tmp_path, "0.1.0")
     with pytest.raises(install.InstallError, match="Only the downloaded app"):
         install.install(paths)
@@ -62,7 +62,7 @@ def test_install_refuses_non_bundles_and_waits_for_a_running_apply(paths, tmp_pa
 
 
 def test_tfc_command_follows_the_install(paths, tmp_path, frozen_at):
-    assert install.tfc_command(paths)[1:] == ["-m", "tfc_asdev"]  # developer install
+    assert install.tfc_command(paths)[1:] == ["-m", "tfc_devenman"]  # developer install
     bundle = make_bundle(tmp_path)
     frozen_at(bundle / install.EXECUTABLE)
     assert install.tfc_command(paths) == [str(bundle / install.EXECUTABLE), "cli"]

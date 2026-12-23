@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from tfc_asdev import activity
-from tfc_asdev.plan import ApplyBusy, Status, apply, build_plan, check_interrupted, recover_interrupted
-from tfc_asdev.runlock import LockBusy, RunLock
+from tfc_devenman import activity
+from tfc_devenman.plan import ApplyBusy, Status, apply, build_plan, check_interrupted, recover_interrupted
+from tfc_devenman.runlock import LockBusy, RunLock
 
 from conftest import fake_clone, make_ctx
 
