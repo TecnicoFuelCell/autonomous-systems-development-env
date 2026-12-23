@@ -49,6 +49,11 @@ class AppPaths:
         return self.state_dir / "logs"
 
     @property
+    def install_dir(self) -> Path:
+        """Where the downloaded app installs itself (one folder per version)."""
+        return self.home / ".local" / "share" / APP
+
+    @property
     def bin_dir(self) -> Path:
         return self.home / ".local" / "bin"
 

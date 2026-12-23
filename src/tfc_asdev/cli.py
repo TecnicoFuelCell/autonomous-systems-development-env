@@ -10,8 +10,9 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
-from tfc_asdev import __version__, activity, app, compose, config as cfg
+from tfc_asdev import APP_NAME, __version__, activity, app, compose, config as cfg
 from tfc_asdev import enter as enter_mod
+from tfc_asdev import install as install_mod
 from tfc_asdev.errors import FriendlyError, TaskError
 from tfc_asdev.modules import checks as checks_mod
 from tfc_asdev.modules import docker as docker_mod
@@ -395,6 +396,47 @@ def cmd_config(args, out: Out) -> int:
     return 2
 
 
+def _paths(args) -> AppPaths:
+    return AppPaths.for_user(args.home) if getattr(args, "home", None) else AppPaths.for_user()
+
+
+def cmd_install_app(args, out: Out) -> int:
+    paths = _paths(args)
+    try:
+        done = install_mod.install(paths)
+    except install_mod.InstallError as exc:
+        out.error(FriendlyError(exc.title, exc.fix))
+        return 1
+    out.status("done", f"Installed tfc-asdev {done.version} in {paths.short(done.path)}")
+    for title in install_mod.refresh_launchers(paths):
+        out.status("done", f"Updated {title}")
+    if str(paths.bin_dir) not in os.environ.get("PATH", "").split(os.pathsep):
+        out.status("info", f"Open a new terminal (or add {paths.short(paths.bin_dir)} to PATH) to use tfc-asdev.")
+    out.line(f"Open it from the app menu: {APP_NAME}.")
+    return 0
+
+
+def cmd_uninstall_app(args, out: Out) -> int:
+    paths = _paths(args)
+    if not args.yes:
+        if not sys.stdin.isatty():
+            out.line("Run with --yes to uninstall without asking.")
+            return 2
+        out.line("Removes the app, its menu entry and the shortcuts that run it.")
+        out.line("Your settings, repositories, image and container stay.")
+        if input("Uninstall tfc-asdev? [y/N] ").strip().lower() not in ("y", "yes"):
+            return 1
+    try:
+        removed = install_mod.uninstall(paths)
+    except install_mod.InstallError as exc:
+        out.error(FriendlyError(exc.title, exc.fix))
+        return 1
+    for item in removed:
+        out.status("done", f"Removed {item}")
+    out.status("done", "tfc-asdev is uninstalled.")
+    return 0
+
+
 # --------------------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -436,6 +478,10 @@ def build_parser() -> argparse.ArgumentParser:
     ce.add_argument("--machine", action="store_true", help="include machine-specific values")
     ci = csub.add_parser("import", help="read settings from a .tfc.json file")
     ci.add_argument("file")
+
+    sub.add_parser("install-app", help="install this downloaded app for your user (app menu, ~/.local/bin)")
+    u = sub.add_parser("uninstall-app", help="remove the app and its shortcuts (settings and repositories stay)")
+    u.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
     return p
 
 
@@ -454,6 +500,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "plan": cmd_plan,
         "apply": cmd_apply,
         "config": cmd_config,
+        "install-app": cmd_install_app,
+        "uninstall-app": cmd_uninstall_app,
         "up": _locked(lambda a, o: _compose_passthrough(a, o, "up", "-d", "--no-build")),
         "stop": _locked(lambda a, o: _compose_passthrough(a, o, "stop")),
         "down": _locked(lambda a, o: _compose_passthrough(a, o, "down")),

@@ -8,6 +8,8 @@ import tempfile
 
 import fluentqt
 
+from tfc_asdev import __version__
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tfc-asdev", description="TFC autonomous-systems environment setup.")
@@ -17,9 +19,15 @@ def main(argv: list[str] | None = None) -> int:
                         help="in demo mode, pretend vehicle and core are already cloned")
     parser.add_argument("--demo-speed", type=float, default=1.0, help=argparse.SUPPRESS)
     parser.add_argument("--home", help=argparse.SUPPRESS)
+    parser.add_argument("--smoke-test", action="store_true",
+                        help=argparse.SUPPRESS)  # demo start, then quit: exit 0 when the app opened
+    parser.add_argument("--version", action="version", version=f"tfc-asdev {__version__}")
     args = parser.parse_args(argv)
+    if args.smoke_test:
+        args.demo = True
 
     fluentqt.prepare_high_dpi_application()
+    from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
 
     from tfc_asdev import config as cfg
@@ -33,6 +41,10 @@ def main(argv: list[str] | None = None) -> int:
 
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("tfc-asdev")
+    app.setDesktopFileName("tfc-asdev")  # matches the app-menu entry (window icon on Wayland)
+    from tfc_asdev.install import QT_ENV, restore_environment
+
+    restore_environment(QT_ENV)
     fluentqt.initialize_resources()
 
     if args.demo:
@@ -72,7 +84,11 @@ def main(argv: list[str] | None = None) -> int:
         model = SetupModel(paths, runner, platform)
         model.recovery = check_interrupted(model.context())[0]
         window.attach(model)
+        if args.smoke_test:
+            QTimer.singleShot(1500, lambda: app.exit(0 if window.stack.currentWidget() is not None else 1))
 
+    if args.smoke_test:
+        QTimer.singleShot(30000, lambda: app.exit(1))  # never got to the first page
     run_async(detect_platform, ready, lambda _trace: ready(PlatformInfo(None, "unknown", None, "Unknown")))
     return app.exec()
 

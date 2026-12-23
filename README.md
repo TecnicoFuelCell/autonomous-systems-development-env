@@ -1,17 +1,15 @@
 # tfc-asdev
 
-Development environment installer and manager for the TecnicoFuelCell
+**Autonomous Environment Manager** (`tfc-asdev`, command `tfc`): development
+environment installer and manager for the TecnicoFuelCell
 autonomous-systems repositories, for Linux machines with an NVIDIA GPU: x86_64
 PCs or arm64 machines (Jetson with JetPack 7+ and other NVIDIA arm64 systems).
 
 It sets up a folder layout, clones the repositories over SSH, builds the Docker
 image, creates the container and adds terminal and desktop shortcuts. Every
-choice is saved and can be changed later with the `tfc` command (and soon the
-GUI).
+choice is saved and can be changed later in the app or with the `tfc` command.
 
-Status: core, `tfc` command and the desktop app (first-run wizard and
-management pages) implemented; packaging not done yet. Design:
-[docs/design.md](docs/design.md).
+Design: [docs/design.md](docs/design.md).
 
 ## Requirements
 
@@ -19,7 +17,30 @@ management pages) implemented; packaging not done yet. Design:
 - Docker and the NVIDIA Container Toolkit
 - SSH access to the TecnicoFuelCell `autonomous-systems-*` repositories on GitHub
 
-## Desktop app
+## Install
+
+No Python or root needed:
+
+```bash
+curl -fsSL https://github.com/TecnicoFuelCell/autonomous-systems-development-env/releases/latest/download/install.sh | bash
+```
+
+Or download `tfc-asdev-linux-x86_64.tar.gz` (PCs) or
+`tfc-asdev-linux-aarch64.tar.gz` (Jetson, arm64) from the
+[releases](https://github.com/TecnicoFuelCell/autonomous-systems-development-env/releases),
+extract it and run `tfc-asdev/tfc-asdev`; the app offers to install itself.
+Either way it lands in `~/.local/share/tfc-asdev`, with an app-menu entry and
+`tfc-asdev` in `~/.local/bin`. Remove it with `tfc uninstall-app` or from
+Settings (your settings, repositories and container stay).
+
+## Releasing
+
+Set `__version__` in `src/tfc_asdev/__init__.py`, commit, then push a matching
+tag (`git tag v0.1.0 && git push origin v0.1.0`). The Release workflow builds
+both architectures, tests the bundles and publishes them. Build locally on
+Linux with `packaging/build.sh`.
+
+## Desktop app from source
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e ".[gui]"
@@ -33,6 +54,9 @@ Demo mode runs anywhere (also Windows/macOS) and never touches your real
 home folder, Docker or git.
 
 ## Command line
+
+With the installed app, `tfc` is available once Shortcuts are applied
+(otherwise run `tfc-asdev cli <command>`). From source:
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e .

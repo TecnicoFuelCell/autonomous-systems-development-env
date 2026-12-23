@@ -12,7 +12,7 @@ from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QMenu, QStackedWidget, QVBoxLayout, QWidget
 
 from tfc_asdev import __version__, activity, compose, config as cfg
-from tfc_asdev.gui import theme, widgets as w
+from tfc_asdev.gui import installer, theme, widgets as w
 from tfc_asdev.gui.model import SetupModel
 from tfc_asdev.gui.pages.forms import DockerForm, ListCard, ShortcutsForm, WorkspaceForm
 from tfc_asdev.gui.pages.review import ReviewApplyView
@@ -140,6 +140,7 @@ class Dashboard(w.Page):
         self.model = model
         self._state: str | None = None
         self._busy = False
+        self._install_result: tuple | None = None
         self.notice = QVBoxLayout()
         self.add(self.notice)
         self.banner = QVBoxLayout()
@@ -237,6 +238,16 @@ class Dashboard(w.Page):
             action = w.button("Review & apply", style=w.ACCENT, on_click=self.apply_requested.emit)
             self.notice.addWidget(w.info_bar(w.SEV_WARNING, f"Last apply stopped{during}",
                                              "Nothing was left half-done.", action))
+        elif self._install_result is not None:
+            self.notice.addWidget(w.info_bar(*self._install_result))
+        else:
+            bar = installer.offer_bar(m, self._installed)
+            if bar is not None:
+                self.notice.addWidget(bar)
+
+    def _installed(self, notice) -> None:
+        self._install_result = notice
+        self._show_notice()
 
     def _set_actions(self, state: str | None) -> None:
         """state: None (checking), missing, foreign, running, stopped."""
@@ -506,15 +517,39 @@ class SettingsPage(w.Page):
                               w.button("Open folder", "open", on_click=lambda: QDesktopServices.openUrl(
                                   QUrl.fromLocalFile(str(model.paths.config_dir))))))
         self.add(w.section_header("About"))
-        self.add(w.SettingRow("info", f"tfc-asdev {__version__}"))
+        self.app_row = w.SettingRow("info", f"tfc-asdev {__version__}")
+        self.app_button = w.button("", on_click=self._install_or_uninstall)
+        self.app_row.add_control(self.app_button)
+        self.add(self.app_row)
         self.finish()
         self.sync()
+
+    def _sync_app_button(self) -> None:
+        kind = installer.offer(self.model)
+        if kind is not None:
+            self.app_button.setText("Install")
+        elif installer.installed_here(self.model):
+            self.app_button.setText("Uninstall")
+        self.app_button.setVisible(kind is not None or installer.installed_here(self.model))
+
+    def _install_or_uninstall(self) -> None:
+        def done(notice) -> None:
+            self._message(notice)
+            self.app_button.setEnabled(True)
+            self._sync_app_button()
+
+        if installer.offer(self.model) is not None:
+            self.app_button.setEnabled(False)
+            installer.run_install(self.model, done)
+        else:
+            installer.confirm_uninstall(self, self.model, done)
 
     def set_busy(self, busy: bool) -> None:
         self.wizard_btn.setEnabled(not busy)
         self.wizard_btn.setToolTip("Available when the current apply finishes" if busy else "")
 
     def sync(self) -> None:
+        self._sync_app_button()
         current = self.model.get("ui.theme", "system")
         self.theme_box.blockSignals(True)
         self.theme_box.setCurrentIndex(next((i for i, (k, _) in enumerate(THEMES) if k == current), 0))

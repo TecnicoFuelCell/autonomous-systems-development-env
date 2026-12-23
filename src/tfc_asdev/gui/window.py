@@ -11,7 +11,7 @@ from PySide6.QtCore import QEvent, QObject, QTimer, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
-from tfc_asdev import config as cfg
+from tfc_asdev import APP_NAME, config as cfg
 from tfc_asdev.gui import theme, widgets as w
 from tfc_asdev.gui.model import SetupModel
 from tfc_asdev.gui.pages.manage import ManagePage
@@ -128,7 +128,7 @@ class MainWindow(fluentqt.Window):
     def __init__(self, model: SetupModel | None = None, demo: bool = False):
         super().__init__()
         self.model: SetupModel | None = None
-        self.setWindowTitle("TFC Autonomous Systems")
+        self.setWindowTitle(APP_NAME)
         self.setWindowIcon(w.brand_icon(256, tile=True))
         self.setCustomWindowChromeEnabled(True)
         self.resize(1280, 820)
@@ -144,7 +144,7 @@ class MainWindow(fluentqt.Window):
         self.run_indicator = RunIndicator()
         self.run_indicator.clicked.connect(self.show_run)
         title = QWidget()
-        title.setLayout(w.hbox(self.mark, 6, w.label("TFC Autonomous Systems", FontRole.BodyStrong),
+        title.setLayout(w.hbox(self.mark, 6, w.label(APP_NAME, FontRole.BodyStrong),
                                self.context, "stretch", self.run_indicator, 8, self.text_btn, self.theme_btn,
                                spacing=4, margins=(14, 0, 8, 0)))
         tb.setContentWidget(title)
@@ -182,7 +182,7 @@ class MainWindow(fluentqt.Window):
     def show_splash(self) -> None:
         splash = fluentqt.SplashScreen(self.stack)
         splash.setIcon(w.brand_icon(128))
-        splash.setTitle("TFC Autonomous Systems")
+        splash.setTitle(APP_NAME)
         splash.setSubtitle("Development environment")
         splash.setText("Loading settings")
         splash.setProgress(0, 3)

@@ -4,7 +4,9 @@
 that sets up and manages a developer's environment for the TecnicoFuelCell
 autonomous-systems repositories: folder layout, SSH clones, Docker image and
 containers, shell shortcuts and desktop launchers, with all preferences saved
-and editable later.
+and editable later. Its display name is "Autonomous Environment Manager"
+(`APP_NAME` in `src/tfc_asdev/__init__.py`); "TFC Autonomous Systems" is the
+department, not the app.
 
 Read [docs/design.md](docs/design.md) before making changes. It records the
 agreed design and the reasons behind it. Update it when a design decision
@@ -38,6 +40,11 @@ See "Not done yet" in the design doc for the remaining work.
 - `runner.py`: all external commands go through `Runner`; tests use
   `FakeRunner`.
 - `activity.py`: run history (`~/.local/state/tfc-asdev/logs/*.json`).
+- `entry.py`: entry of the downloaded bundle (`tfc-asdev` = app,
+  `tfc-asdev cli ...` = CLI). `install.py`: install/uninstall the bundle for the
+  user and the `tfc` command path generated launchers use. Packaging lives in
+  `packaging/` (PyInstaller spec, `build.sh`, `install.sh`); releases in
+  `.github/workflows/release.yml`. See "Packaging" in the design doc.
 - `gui/`: `main.py` (entry, `--demo`), `window.py` (title bar, text size
   flyout, theme, routing), `model.py` (`SetupModel`: edits, validation,
   pending changes, drafts, prefs), `workers.py` (background threads ->
@@ -83,7 +90,9 @@ See "Not done yet" in the design doc for the remaining work.
   Retry. Friendly messages come from the data catalog
   `src/tfc_asdev/data/errors.json`, shared by the GUI and the CLI.
 - Core and the `tfc` CLI use only the Python standard library (no Qt). The GUI
-  uses PySide6 + FluentQt.
+  uses PySide6 + FluentQt. Users get one PyInstaller bundle per architecture
+  (no system Python); never hardcode `sys.executable -m tfc_asdev` in generated
+  files, use `install.tfc_command(paths)` / `ctx.tfc_command`.
 - CLI command name is `tfc`; app/package name is `tfc-asdev`.
 
 ## Workspace layout
@@ -98,7 +107,9 @@ This folder sits next to the related repos in the parent workspace:
   `../Fluent-Qt/.agents/skills/build-fluentqt-gui/SKILL.md`, component catalog
   query script in its `scripts/`, Python API list in
   `../Fluent-Qt/bindings/pyside6/api-manifest.json`)
-- `../branding` (TFC logos for the app icon and accent color)
+- `../branding` (TFC logos: `autonomous-systems-logo*.svg` with the wordmark;
+  `autonomous-systems-icon*.svg/png` and `-mark*.svg` without it, centered for
+  icons. The app paints the same framing in `gui/widgets.py` `paint_mark`.)
 
 ## GUI work
 

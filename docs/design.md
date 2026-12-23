@@ -19,8 +19,9 @@ content as a workaround; the proper fix belongs in FluentQt.
 
 ### Not done yet
 
-- Packaging (PyInstaller onedir per architecture, release CI, first-run
-  self-install into `~/.local`).
+- First real release: verify the bundle on an Ubuntu 24.04 desktop and a
+  JetPack 7 Jetson (X11 and Wayland, app-menu entry, `tfc enter`).
+- In-app update check.
 - Dashboard: pull / re-clone actions per repository.
 - Narrow windows: collapse the wizard rail and navigation list to icons.
 - `Toast` for background events (e.g. the container stops while the app is open).
@@ -408,7 +409,7 @@ mounted. Keep `jetson` as a thin wrapper around `tfc` temporarily.
 ### App start
 
 - The window opens at once with a FluentQt `SplashScreen` over the content
-  area (TFC mark, "TFC Autonomous Systems", "Development environment") showing
+  area (TFC mark, "Autonomous Environment Manager", "Development environment") showing
   the real startup steps: Detecting this computer (platform/GPU detection runs
   in the background), Loading your settings, Opening. It stays at least 0.8 s,
   then hands the mark over to the title bar. Theme and text size are applied
@@ -629,19 +630,41 @@ output.
 
 ## Packaging
 
-- GUI: PyInstaller onedir build per architecture (x86_64, aarch64) in GitHub
-  Actions on Ubuntu 24.04 (public repo, so hosted arm64 runners are available),
-  published as `tfc-asdev-<version>-<arch>.tar.gz` release archives. Bundles
-  Python, Qt, FluentQt and icons. Not onefile (it unpacks to `/tmp` on every
-  launch) and not AppImage (needs `libfuse2`, missing on Ubuntu 24.04).
-- CLI `tfc`: standard-library core running on the system `python3`.
-- On first run the app offers to install itself to `~/.local/share/tfc-asdev`,
-  link `tfc` and `tfc-asdev` in `~/.local/bin`, and add an app-menu entry. These
-  are tracked like other shortcuts so they can be removed.
-- Verify the bundle starts on a clean Ubuntu 24.04 desktop and a JetPack 7
-  Jetson; bundle `libxcb-cursor0` if needed.
-- FluentQt aarch64 wheels need glibc 2.39 and Python 3.12 (Ubuntu 24.04 /
+- One PyInstaller onedir bundle per architecture (x86_64, aarch64), built on
+  Ubuntu 24.04 (`packaging/tfc-asdev.spec`; `packaging/build.sh` locally). It
+  bundles Python, Qt, FluentQt, the data files and the X11 libraries Qt's xcb
+  plugin needs (`libxcb-cursor0` and friends, placed next to Qt's libraries).
+  Not onefile (unpacks to `/tmp` on every launch), not AppImage (needs
+  `libfuse2`), not Flatpak/Snap (sandboxing conflicts with Docker, SSH keys and
+  `~/.bashrc`), not `.deb` (needs root). Runs on glibc 2.39+ (Ubuntu 24.04,
   JetPack 7).
+- One executable for both: `tfc-asdev` opens the app, `tfc-asdev cli <command>`
+  is the command line (`src/tfc_asdev/entry.py`). No system Python is needed.
+  The bundle restores `LD_LIBRARY_PATH` and Qt plugin variables so programs it
+  starts (docker, git, terminals) use the system libraries.
+- Install for the user, no root (`src/tfc_asdev/install.py`): the bundle is
+  copied to `~/.local/share/tfc-asdev/versions/<version>/` (temporary folder,
+  then rename), `~/.local/bin/tfc-asdev` is a script that runs it, and
+  `~/.local/share/applications/tfc-asdev.desktop` is the app-menu entry. The
+  `tfc` launcher, aliases and desktop launchers call `~/.local/bin/tfc-asdev cli`,
+  so a new version only rewrites that script. The previous version is kept.
+  Offered by the app when started from a download (Start page, Dashboard,
+  Settings), or `tfc-asdev cli install-app`. Uninstall (Settings or
+  `tfc uninstall-app`) removes the app and the shortcuts that run it; settings,
+  repositories, image and container stay.
+- `packaging/install.sh` (one line: `curl -fsSL
+  .../releases/latest/download/install.sh | bash`): checks Linux, CPU and glibc,
+  downloads `tfc-asdev-linux-<arch>.tar.gz` from the latest (or `--version`)
+  release, verifies `SHA256SUMS`, then runs `install-app` from it. Asset names
+  carry no version so `releases/latest/download/<name>` always works.
+- Releases (`.github/workflows/release.yml`): pushing tag `vX.Y.Z` (must match
+  `__version__`) builds on `ubuntu-24.04` and `ubuntu-24.04-arm`, runs the tests,
+  smoke-tests the bundle (`--smoke-test`, `cli --version`), runs it and
+  `install-app` in a clean `ubuntu:24.04` container without Python, then
+  publishes the archives, `SHA256SUMS` and `install.sh`. Running the workflow by
+  hand builds the archives without publishing.
+- Updates: not yet. The versioned install folder allows checking for and
+  switching to a new release later.
 
 ## Changes in autonomous-systems-docker
 

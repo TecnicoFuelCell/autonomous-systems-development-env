@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tfc-asdev"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Development environment installer and manager for the TecnicoFuelCell autonomous-systems repositories"
 readme = "README.md"
 license = "MIT"
@@ -14,6 +14,7 @@ dependencies = []
 [project.optional-dependencies]
 gui = ["FluentQt>=1.13"]
 dev = ["pytest>=8"]
+bundle = ["pyinstaller>=6.10"]
 
 [project.scripts]
 tfc = "tfc_asdev.cli:main"
@@ -21,11 +22,14 @@ tfc = "tfc_asdev.cli:main"
 [project.gui-scripts]
 tfc-asdev = "tfc_asdev.gui.main:main"
 
+[tool.setuptools.dynamic]
+version = { attr = "tfc_asdev.__version__" }
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-tfc_asdev = ["data/*.json"]
+tfc_asdev = ["data/*.json", "data/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

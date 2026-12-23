@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tfc_asdev import config as cfg
+from tfc_asdev import config as cfg, install
 from tfc_asdev.errors import ErrorCatalog
 from tfc_asdev.paths import AppPaths
 from tfc_asdev.plan import Context
@@ -37,5 +37,5 @@ def load(paths: AppPaths | None = None, runner: Runner | None = None,
     resolved, issues = cfg.resolve(effective, paths.home, platform.platform)
     issues = cfg.validate(resolved, issues)
     ctx = Context(resolved=resolved, paths=paths, state=State.load(paths), runner=runner,
-                  errors=ErrorCatalog.load(), platform=platform)
+                  errors=ErrorCatalog.load(), platform=platform, tfc_command=install.tfc_command(paths))
     return Loaded(ctx, overrides, has_config, issues)

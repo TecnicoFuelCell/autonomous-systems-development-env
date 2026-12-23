@@ -534,6 +534,30 @@ _MARK_LEGS = ([(455, 240), (545, 240), (326.2, 618.9), (215.4, 655)],
 _MARK_ARROW = [(500, 430), (599.3, 602), (500, 530), (400.7, 602)]
 
 
+_MARK_CENTER = (500.0, 447.5)  # center of the mark's bounding box
+_MARK_WIDTH = 569.2
+# Same framing as branding/autonomous-systems-icon.svg and -mark.svg: centered, nudged
+# up slightly so the wide base does not look low.
+ICON_FRAME = (0.62, 0.488)  # mark width, center height (fractions of the tile)
+MARK_FRAME = (1.0, 0.4824)
+
+
+def paint_mark(p: QPainter, size: float, frame: tuple[float, float], legs: QColor, arrow: QColor) -> None:
+    width, center_y = frame
+    k = size * width / _MARK_WIDTH
+    p.save()
+    p.translate(size / 2, size * center_y)
+    p.scale(k, k)
+    p.translate(-_MARK_CENTER[0], -_MARK_CENTER[1])
+    p.setPen(Qt.NoPen)
+    p.setBrush(legs)
+    for pts in _MARK_LEGS:
+        p.drawPolygon(QPolygonF([QPointF(x, y) for x, y in pts]))
+    p.setBrush(arrow)
+    p.drawPolygon(QPolygonF([QPointF(x, y) for x, y in _MARK_ARROW]))
+    p.restore()
+
+
 def brand_icon(size: int = 128, tile: bool = False):
     """The TFC mark as an icon. tile=True draws the logo's near-black tile (for the window/taskbar icon)."""
     from PySide6.QtGui import QIcon, QPixmap
@@ -547,19 +571,8 @@ def brand_icon(size: int = 128, tile: bool = False):
         p.setPen(Qt.NoPen)
         p.setBrush(QColor("#070B14"))
         p.drawRoundedRect(QRectF(0, 0, size, size), size * 0.18, size * 0.18)
-        inset = size * 0.16
-    else:
-        inset = 0
-    s = (size - 2 * inset) / 600.0
-    p.translate(inset, inset)
-    p.scale(s, s)
-    p.translate(-215, -240)
-    p.setPen(Qt.NoPen)
-    p.setBrush(QColor("#F4F1EA") if dark else QColor("#070B14"))
-    for pts in _MARK_LEGS:
-        p.drawPolygon(QPolygonF([QPointF(x, y) for x, y in pts]))
-    p.setBrush(QColor("#00E5FF") if dark else QColor("#00A8C6"))
-    p.drawPolygon(QPolygonF([QPointF(x, y) for x, y in _MARK_ARROW]))
+    paint_mark(p, size, ICON_FRAME if tile else MARK_FRAME,
+               QColor("#F4F1EA") if dark else QColor("#070B14"), QColor("#00E5FF") if dark else QColor("#00A8C6"))
     p.end()
     return QIcon(pix)
 
@@ -575,15 +588,8 @@ class BrandMark(QWidget):
     def paintEvent(self, _event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        s = self.width() / 600.0
-        p.scale(s, s)
-        p.translate(-215, -240)
-        p.setPen(Qt.NoPen)
-        p.setBrush(theme.color("textPrimary"))
-        for pts in _MARK_LEGS:
-            p.drawPolygon(QPolygonF([QPointF(x, y) for x, y in pts]))
-        p.setBrush(QColor("#00E5FF") if theme.is_dark() else QColor("#00A8C6"))
-        p.drawPolygon(QPolygonF([QPointF(x, y) for x, y in _MARK_ARROW]))
+        paint_mark(p, self.width(), MARK_FRAME, theme.color("textPrimary"),
+                   QColor("#00E5FF") if theme.is_dark() else QColor("#00A8C6"))
 
 
 # --------------------------------------------------------------------------

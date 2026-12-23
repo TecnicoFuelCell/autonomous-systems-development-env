@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import json
-import sys
 from dataclasses import dataclass
 from typing import Any
 
@@ -88,7 +87,7 @@ class SetupModel(QObject):
         self.runner = runner
         self.platform = platform
         self.errors_catalog = ErrorCatalog.load()
-        self.tfc_command = tfc_command or [sys.executable, "-m", "tfc_asdev"]
+        self._tfc_command = tfc_command
         self.load_error: str | None = None
         self.branch_cache: dict[str, list[str]] = {}
         self.tree_cache: dict[tuple[str, str], object] = {}
@@ -123,6 +122,13 @@ class SetupModel(QObject):
         self._draft_timer.timeout.connect(self.save_draft)
         self._recompute()
         self._scan_timer.start()
+
+    @property
+    def tfc_command(self) -> list[str]:
+        """Follows installing the app, so launchers written afterwards use the installed copy."""
+        from tfc_asdev import install
+
+        return self._tfc_command or install.tfc_command(self.paths)
 
     # ---------------------------------------------------------------- apply in progress
     @property

@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QVBoxLayout, QWidget
 
-from tfc_asdev.gui import widgets as w
+from tfc_asdev.gui import installer, widgets as w
 from tfc_asdev.gui.model import SetupModel
 from tfc_asdev.gui.workers import run_async
 from tfc_asdev.modules import checks as checks_mod
@@ -74,6 +74,15 @@ class StartPage(QWidget):
         if model.load_error:
             self.banner.addWidget(w.info_bar(w.SEV_ERROR, "Settings file is broken",
                                              "Starting from the recommended settings. " + model.load_error))
+        self.install_box = QVBoxLayout()
+        lay.insertLayout(lay.indexOf(card), self.install_box)
+        bar = installer.offer_bar(model, self._installed)
+        if bar is not None:
+            self.install_box.addWidget(bar)
+
+    def _installed(self, notice) -> None:
+        w.clear_layout(self.install_box)
+        self.install_box.addWidget(w.info_bar(*notice))
 
     def showEvent(self, event):
         super().showEvent(event)
