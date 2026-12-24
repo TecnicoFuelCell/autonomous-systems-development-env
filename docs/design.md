@@ -570,6 +570,16 @@ Color is never the only signal: every state has its icon and a word.
   counted. Checked in the background when the management area opens, on page
   changes, when the window becomes active again (at most every 5 s) and after
   every apply.
+- Also while the app is open, without polling (`gui/watcher.py`): kernel file
+  notifications (QFileSystemWatcher / inotify) on the folders and files the app
+  manages, one level deep (repositories folder, data folders, `~/.local/bin`,
+  app-menu folder, `~/Desktop`, `~/.bashrc`, the compose override; never inside a
+  repository, never `$HOME` itself), and one `docker events` stream filtered to
+  our container and image (reconnects with back-off when Docker restarts).
+  Bursts are debounced to one check after 0.8 s; events during an apply are
+  ignored. Docker events also update the Dashboard status in place. A safety
+  re-check every 60 s while the window is visible covers what is not watched.
+  Idle cost: no CPU, one `docker events` process.
 - Shown without dialogs: a warning count on the Workspace / Docker / Shortcuts
   navigation items, a "Changed outside the app" bar on that page and a summary
   bar on the Dashboard, both with Review & apply; a removed repository is marked

@@ -82,6 +82,7 @@ class SetupModel(QObject):
     changed = Signal()
     run_changed = Signal()
     drift_changed = Signal()
+    drift_checked = Signal()  # after every check, changed or not
 
     def __init__(self, paths: AppPaths, runner: Runner, platform: PlatformInfo,
                  tfc_command: list[str] | None = None):
@@ -101,6 +102,7 @@ class SetupModel(QObject):
         self.recovery = None              # plan.Recovery after an interrupted apply
         self.drift: list = []             # drift.Drift: what no longer matches the saved settings
         self._drift_checking = False
+        self._drift_again = False
         self._drift_at = 0.0
         self._scanned_dir = None
         self._scan_timer = QTimer(self)
@@ -163,26 +165,35 @@ class SetupModel(QObject):
         from tfc_devenman import drift
         from tfc_devenman.gui.workers import run_async
 
-        if not self.has_config or self.applying or self._drift_checking:
+        if not self.has_config or self.applying:
+            return
+        if self._drift_checking:
+            self._drift_again = self._drift_again or force  # changed during this check: look once more after it
             return
         if not force and time.monotonic() - self._drift_at < DRIFT_INTERVAL:
             return
-        effective = cfg.effective_config(self.saved)
-        resolved, _issues = cfg.resolve(effective, self.paths.home, self.platform.platform)
-        ctx = Context(resolved=resolved, paths=self.paths, state=State.load(self.paths), runner=self.runner,
-                      errors=self.errors_catalog, platform=self.platform, tfc_command=self.tfc_command)
+        ctx = Context(resolved=self.saved_resolved(), paths=self.paths, state=State.load(self.paths),
+                      runner=self.runner, errors=self.errors_catalog, platform=self.platform,
+                      tfc_command=self.tfc_command)
         self._drift_checking = True
         run_async(lambda: drift.detect(ctx), self._drift_checked, lambda _trace: self._drift_checked(None))
+
+    def saved_resolved(self) -> cfg.Resolved:
+        """The saved settings resolved (what the computer should match), ignoring unsaved edits."""
+        resolved, _issues = cfg.resolve(cfg.effective_config(self.saved), self.paths.home, self.platform.platform)
+        return resolved
 
     def _drift_checked(self, items) -> None:
         self._drift_checking = False
         self._drift_at = time.monotonic()
-        if items is None or self.applying:
-            return
-        if items != self.drift:
+        if items is not None and not self.applying and items != self.drift:
             self.drift = items
             self.drift_changed.emit()
             self.rescan_clones()  # the clones found earlier may be gone
+        self.drift_checked.emit()
+        if self._drift_again:
+            self._drift_again = False
+            self.refresh_drift(force=True)
 
     # ---------------------------------------------------------------- values
     def _recompute(self) -> None:

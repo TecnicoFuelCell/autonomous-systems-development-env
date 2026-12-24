@@ -7,7 +7,7 @@ import socket
 
 import fluentqt
 from fluentqt import FontRole
-from PySide6.QtCore import QUrl, Qt, Signal
+from PySide6.QtCore import QCoreApplication, QUrl, Qt, Signal
 from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
 
@@ -18,6 +18,7 @@ from tfc_devenman.gui.model import SetupModel
 from tfc_devenman.gui.pages.forms import DockerForm, ListCard, ShortcutsForm, WorkspaceForm
 from tfc_devenman.gui.pages.review import ReviewApplyView
 from tfc_devenman.gui.terminal import open_terminal
+from tfc_devenman.gui.watcher import EnvironmentWatcher
 from tfc_devenman.gui.workers import run_async
 from tfc_devenman.modules import docker as docker_mod
 from tfc_devenman.plan import ApplyBusy, Op
@@ -189,7 +190,8 @@ class Dashboard(w.Page):
         self.container_status: str | None = None
         self._sticky: tuple | None = None
 
-    def refresh(self) -> None:
+    def refresh(self, quiet: bool = False) -> None:
+        """quiet: update in place (changes noticed in the background), without showing 'Checking…'."""
         m = self.model
         r = m.resolved
         self.name.setText(r.container_name)
@@ -202,10 +204,11 @@ class Dashboard(w.Page):
             self.enter_menu.addAction(action)
         self.enter.setToolTip(f"Open a terminal in {default}" if default else "Open a terminal in the container")
         ctx = m.context()
-        self._set_actions(None)
         self._show_notice()
-        self.status_icon.set_status("running")
-        self.status_text.setText("Checking…")
+        if not quiet:
+            self._set_actions(None)
+            self.status_icon.set_status("running")
+            self.status_text.setText("Checking…")
 
         def probe():
             status = docker_mod.container_status(ctx)
@@ -730,6 +733,16 @@ class ManagePage(QWidget):
         self.nav.select("dashboard")
         self._update_pending()
         model.refresh_drift(force=True)
+
+        self.watcher = EnvironmentWatcher(model, lambda: self.isVisible() and not self.window().isMinimized(), self)
+        self.watcher.changed.connect(self._outside_change)
+        self.watcher.container_changed.connect(lambda _action: self._outside_change())
+        QCoreApplication.instance().aboutToQuit.connect(self.watcher.stop)
+
+    def _outside_change(self) -> None:
+        self.model.refresh_drift(force=True)
+        if self.stack.currentWidget() is self.dashboard and not self.model.applying:
+            self.dashboard.refresh(quiet=True)
 
     def _show(self, key: str) -> None:
         self.current = key

@@ -226,6 +226,47 @@ def test_changes_outside_the_app_are_shown_without_a_popup(app, home):
     win.close()
 
 
+def test_changes_while_the_app_is_open_show_up_without_a_refresh(app, home):
+    import shutil
+
+    from tfc_devenman.gui.window import MainWindow
+    from tfc_devenman.modules import shell
+
+    m = make_model(home)
+    win = MainWindow(m, demo=True)
+    win.show()
+    assert wait_until(lambda: win.start_page.start.isEnabled())
+    win.start_page.start.click()
+    win.wizard.go(3)
+    review = win.wizard.review
+    assert wait_until(lambda: review.state == "ready")
+    win.wizard.primary.click()
+    assert wait_until(lambda: review.state == "done", 60), review.state
+    win.wizard.primary.click()
+    watcher = win.manage.watcher
+    assert wait_until(lambda: not m._drift_checking and m.drift == [], 10)
+    watched = watcher.watched()
+    assert str(m.resolved.code_dir) in watched and str(m.paths.bashrc) in watched
+    assert str(home) not in watched
+
+    shutil.rmtree(m.resolved.repo_path(m.resolved.repo("core")))
+    assert wait_until(lambda: any(d.text == "core was removed" for d in m.drift), 10), m.drift
+    m.paths.bashrc.write_text(shell.strip_block(m.paths.bashrc.read_text()))
+    assert wait_until(lambda: any("Aliases" in d.text for d in m.drift), 10), m.drift
+    win.close()
+
+
+def test_docker_events_are_filtered_to_our_container_and_image():
+    from tfc_devenman.gui.watcher import parse_event
+
+    names = ("tfc-autonomous", "tfc-ros2-jazzy:x86")
+    assert parse_event("container die tfc-autonomous\n", names) == "die"
+    assert parse_event("container exec_start: bash -l tfc-autonomous", names) is None
+    assert parse_event("image delete tfc-ros2-jazzy:x86", names) == "delete"
+    assert parse_event("container start some-other-container", names) is None
+    assert parse_event("garbage", names) is None
+
+
 def w_inline_error():
     from tfc_devenman.gui.widgets import InlineError
     return InlineError
