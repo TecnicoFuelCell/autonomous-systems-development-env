@@ -9,7 +9,7 @@ import fluentqt
 from fluentqt import FontRole
 from PySide6.QtCore import QUrl, Qt, Signal
 from PySide6.QtGui import QAction, QDesktopServices
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QMenu, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
 
 from tfc_devenman import __version__, activity, compose, config as cfg
 from tfc_devenman.gui import installer, theme, widgets as w
@@ -152,17 +152,20 @@ class Dashboard(w.Page):
         self.name = w.label("", FontRole.BodyStrong)
         self.image = w.label("", FontRole.Caption, w.SECONDARY)
         self.start_stop = w.button("Start", "start", on_click=self._start_stop)
-        self.enter = w.button("Enter", "enter", w.ACCENT, on_click=lambda: self._enter(None))
+        # Enter: the main part opens the default repository, the arrow lists all of them.
+        self.enter = fluentqt.SplitButton("Enter")
+        self.enter.setFluentStyle(w.ACCENT)
+        self.enter.setIconGlyph(w.glyph("enter"), 16)
+        self.enter.setFluentLayout(fluentqt.Button.ButtonLayout.IconBefore)
+        self.enter.clicked.connect(lambda *_: self._enter(None))
+        self.enter_menu = fluentqt.FluentMenu("", self.enter)  # FluentQt 1.13: the overloads without a title raise
+        self.enter.setMenu(self.enter_menu)
         self.create = w.button("Create container", "add", w.ACCENT, on_click=self.apply_requested.emit)
-        self.open_in = fluentqt.DropDownButton()
-        self.open_in.setText("Open in")
-        self.open_menu = QMenu(self.open_in)
-        self.open_in.setMenu(self.open_menu)
         self.rebuild = w.button("Rebuild image", "retry", w.SUBTLE, on_click=self.rebuild_requested.emit)
         card.setLayout(w.vbox(
             w.hbox(w.Icon("docker", 24), 4, w.vbox(self.name, self.image, spacing=0), "stretch",
                    self.status_icon, self.status_text, spacing=8),
-            w.hbox(self.create, self.enter, self.open_in, self.start_stop, "stretch", self.rebuild, spacing=8),
+            w.hbox(self.create, self.enter, self.start_stop, "stretch", self.rebuild, spacing=8),
             spacing=14, margins=(16, 14, 16, 14)))
         self.add(card)
         self._set_actions(None)
@@ -183,11 +186,13 @@ class Dashboard(w.Page):
         r = m.resolved
         self.name.setText(r.container_name)
         self.image.setText(r.image)
-        self.open_menu.clear()
+        self.enter_menu.clear()
+        default = r.effective.get("container", {}).get("default_enter")
         for repo in r.enabled_repos:
-            action = QAction(repo.id, self.open_menu)
+            action = QAction(f"{repo.id} (default)" if repo.id == default else repo.id, self.enter_menu)
             action.triggered.connect(lambda _=False, rid=repo.id: self._enter(rid))
-            self.open_menu.addAction(action)
+            self.enter_menu.addAction(action)
+        self.enter.setToolTip(f"Open a terminal in {default}" if default else "Open a terminal in the container")
         ctx = m.context()
         self._set_actions(None)
         self._show_notice()
@@ -255,7 +260,7 @@ class Dashboard(w.Page):
         ours = state in ("running", "stopped")
         self.create.setVisible(state == "missing")
         self.create.setEnabled(not self._busy)
-        for b in (self.enter, self.open_in, self.start_stop):
+        for b in (self.enter, self.start_stop):
             b.setVisible(state not in ("missing", "foreign"))
             b.setEnabled(ours)
         self.start_stop.setEnabled(ours and not self._busy)
