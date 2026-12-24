@@ -293,6 +293,23 @@ def test_an_available_update_shows_in_settings_and_on_the_dashboard(app, home):
     win.close()
 
 
+def test_stopping_the_container_is_not_reported_as_another_apply(app, home):
+    from tfc_devenman.gui.window import MainWindow
+    from tfc_devenman.runlock import RunLock
+
+    m = make_model(home)
+    m.save()
+    m.refresh_drift = lambda force=False: None
+    win = MainWindow(m, demo=True)
+    win.show()
+    dash = win.manage.dashboard
+    with RunLock(m.paths):  # what the Dashboard holds while `docker compose stop` runs
+        dash._show_notice()
+        texts = [dash.notice.itemAt(i).widget().title() for i in range(dash.notice.count())]
+        assert "Another apply is running" not in texts
+    win.close()
+
+
 def w_inline_error():
     from tfc_devenman.gui.widgets import InlineError
     return InlineError

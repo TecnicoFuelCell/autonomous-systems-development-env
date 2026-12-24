@@ -152,6 +152,7 @@ class Dashboard(w.Page):
         self._state: str | None = None
         self._busy = False
         self._install_result: tuple | None = None
+        self._container_op: str | None = None  # "Stopping…" / "Starting…" while our compose command runs
         self._repos: list | None = None  # last probe: (repo id, branch or None, uncommitted changes)
         self.notice = QVBoxLayout()
         self.add(self.notice)
@@ -284,7 +285,7 @@ class Dashboard(w.Page):
         for b in (self.enter, self.start_stop):
             b.setVisible(state not in ("missing", "foreign"))
             b.setEnabled(ours)
-        self.start_stop.setEnabled(ours and not self._busy)
+        self.start_stop.setEnabled(ours and not self._busy and self._container_op is None)
         self.rebuild.setEnabled(state is not None and not self._busy)
         if state == "running":
             self.start_stop.setText("Stop")
@@ -317,6 +318,9 @@ class Dashboard(w.Page):
             state = "stopped"
             self.status_icon.set_status("waiting")
             self.status_text.setText(status.capitalize())
+        if self._container_op is not None:  # our own start/stop is still running
+            self.status_icon.set_status("running")
+            self.status_text.setText(self._container_op)
         self._set_actions(state)
         self._repos = repos
         self._render_repos()
@@ -351,8 +355,10 @@ class Dashboard(w.Page):
             self._message((w.SEV_ERROR, "Container settings not written yet", "Apply your settings first."))
             return
         args = ("stop",) if self.container_status == "running" else ("up", "-d", "--no-build")
+        self._container_op = "Stopping…" if args[0] == "stop" else "Starting…"
         self.start_stop.setEnabled(False)
         self.status_icon.set_status("running")
+        self.status_text.setText(self._container_op)
 
         def work():
             lock = RunLock(ctx.paths)
@@ -369,6 +375,7 @@ class Dashboard(w.Page):
 
         def done(result):
             code, lines = result
+            self._container_op = None
             self.start_stop.setEnabled(True)
             if code is None:
                 err = ApplyBusy(lines[0]).error

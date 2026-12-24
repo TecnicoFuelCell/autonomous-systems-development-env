@@ -22,6 +22,34 @@ def test_second_lock_is_refused(paths):
     RunLock(paths).acquire("after release")
 
 
+def test_a_lock_held_by_this_app_is_not_another_apply(paths, tmp_path):
+    import subprocess
+    import sys
+    import time
+
+    with RunLock(paths) as lock:
+        assert lock.held_here() == "tfc-devenman" and RunLock(paths).held_elsewhere() is None
+    assert RunLock(paths).held_here() is None
+
+    script = tmp_path / "hold.py"
+    script.write_text(
+        "import sys, time\n"
+        "from tfc_devenman.paths import AppPaths\n"
+        "from tfc_devenman.runlock import RunLock\n"
+        f"RunLock(AppPaths.for_user(r'{paths.home}')).acquire('tfc apply')\n"
+        "print('held', flush=True)\n"
+        "time.sleep(30)\n")
+    other = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True)
+    try:
+        assert other.stdout.readline().strip() == "held"
+        assert RunLock(paths).held_elsewhere() is not None
+    finally:
+        other.kill()
+        other.wait()
+    time.sleep(0.2)
+    assert RunLock(paths).held_elsewhere() is None
+
+
 def test_apply_refuses_while_another_apply_runs(ctx):
     with RunLock(paths := ctx.paths):
         with pytest.raises(ApplyBusy) as exc:
