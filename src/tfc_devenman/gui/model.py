@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -24,6 +25,7 @@ STEP_PREFIXES = {
     2: ("shell", "desktop"),
 }
 UI_KEYS = ("ui",)
+DRIFT_INTERVAL = 5.0  # seconds between checks for changes made outside the app
 
 
 def _get(data: dict, dotted: str, default=None):
@@ -79,6 +81,7 @@ class RunInfo:
 class SetupModel(QObject):
     changed = Signal()
     run_changed = Signal()
+    drift_changed = Signal()
 
     def __init__(self, paths: AppPaths, runner: Runner, platform: PlatformInfo,
                  tfc_command: list[str] | None = None):
@@ -96,6 +99,9 @@ class SetupModel(QObject):
         self.adopted: list[str] = []      # repos switched to an existing clone's folder
         self.run: RunInfo | None = None
         self.recovery = None              # plan.Recovery after an interrupted apply
+        self.drift: list = []             # drift.Drift: what no longer matches the saved settings
+        self._drift_checking = False
+        self._drift_at = 0.0
         self._scanned_dir = None
         self._scan_timer = QTimer(self)
         self._scan_timer.setSingleShot(True)
@@ -147,6 +153,36 @@ class SetupModel(QObject):
         if self.run is not None and not self.run.active and not self.run.seen:
             self.run.seen = True
             self.run_changed.emit()
+
+    # ---------------------------------------------------------------- changed outside the app
+    def drift_in(self, group: str) -> list:
+        return [d for d in self.drift if d.group == group]
+
+    def refresh_drift(self, force: bool = False) -> None:
+        """Compare the computer with the saved settings in the background (at most every few seconds)."""
+        from tfc_devenman import drift
+        from tfc_devenman.gui.workers import run_async
+
+        if not self.has_config or self.applying or self._drift_checking:
+            return
+        if not force and time.monotonic() - self._drift_at < DRIFT_INTERVAL:
+            return
+        effective = cfg.effective_config(self.saved)
+        resolved, _issues = cfg.resolve(effective, self.paths.home, self.platform.platform)
+        ctx = Context(resolved=resolved, paths=self.paths, state=State.load(self.paths), runner=self.runner,
+                      errors=self.errors_catalog, platform=self.platform, tfc_command=self.tfc_command)
+        self._drift_checking = True
+        run_async(lambda: drift.detect(ctx), self._drift_checked, lambda _trace: self._drift_checked(None))
+
+    def _drift_checked(self, items) -> None:
+        self._drift_checking = False
+        self._drift_at = time.monotonic()
+        if items is None or self.applying:
+            return
+        if items != self.drift:
+            self.drift = items
+            self.drift_changed.emit()
+            self.rescan_clones()  # the clones found earlier may be gone
 
     # ---------------------------------------------------------------- values
     def _recompute(self) -> None:

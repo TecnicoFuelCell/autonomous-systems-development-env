@@ -562,6 +562,21 @@ Color is never the only signal: every state has its icon and a word.
   rows and bars only offer local actions (Show output, Copy error, Copy
   command, a help link).
 
+### Changed outside the app
+
+- The computer is compared with the **saved** settings (`src/tfc_devenman/drift.py`:
+  the plan against the saved settings, each task turned into a short sentence;
+  state.json tells "was removed" from "not created yet"). Unsaved edits are not
+  counted. Checked in the background when the management area opens, on page
+  changes, when the window becomes active again (at most every 5 s) and after
+  every apply.
+- Shown without dialogs: a warning count on the Workspace / Docker / Shortcuts
+  navigation items, a "Changed outside the app" bar on that page and a summary
+  bar on the Dashboard, both with Review & apply; a removed repository is marked
+  on its row (Workspace and Dashboard).
+- Not drift: a stopped container, a repository on another branch or with
+  uncommitted changes (the app never switches branches or touches code).
+
 ### One apply at a time, always visible, never half-done
 
 - Only one apply runs at a time, across the app and the CLI (`apply.lock`).

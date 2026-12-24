@@ -12,6 +12,7 @@ from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
 
 from tfc_devenman import __version__, activity, compose, config as cfg
+from tfc_devenman import drift as drift_mod
 from tfc_devenman.gui import installer, theme, widgets as w
 from tfc_devenman.gui.model import SetupModel
 from tfc_devenman.gui.pages.forms import DockerForm, ListCard, ShortcutsForm, WorkspaceForm
@@ -30,6 +31,7 @@ NAV = [
     ("activity", "activity", "Activity", None),
 ]
 NAV_FOOTER = [("settings", "settings", "Settings", None)]
+NAV_GROUPS = {"workspace": "Workspace", "docker": "Docker", "shortcuts": "Shortcuts"}  # plan group per page
 
 
 # --------------------------------------------------------------------------
@@ -56,10 +58,15 @@ class NavItem(QWidget):
         self.selected = on
         self.update()
 
-    def set_errors(self, count: int) -> None:
+    def set_badges(self, errors: int, changed: int = 0) -> None:
+        """Errors in the settings; things on the computer that changed outside the app."""
         w.clear_layout(self.badges)
-        if count:
-            self.badges.addWidget(w.CountChip("failed", count))
+        if errors:
+            self.badges.addWidget(w.CountChip("failed", errors))
+        if changed:
+            chip = w.CountChip("warning", changed)
+            chip.setToolTip(f"{changed} change{'s' if changed != 1 else ''} made outside the app")
+            self.badges.addWidget(chip)
 
     def enterEvent(self, e):
         self.hover = True
@@ -141,6 +148,7 @@ class Dashboard(w.Page):
         self._state: str | None = None
         self._busy = False
         self._install_result: tuple | None = None
+        self._repos: list | None = None  # last probe: (repo id, branch or None, uncommitted changes)
         self.notice = QVBoxLayout()
         self.add(self.notice)
         self.banner = QVBoxLayout()
@@ -243,6 +251,9 @@ class Dashboard(w.Page):
             action = w.button("Review & apply", style=w.ACCENT, on_click=self.apply_requested.emit)
             self.notice.addWidget(w.info_bar(w.SEV_WARNING, f"Last apply stopped{during}",
                                              "Nothing was left half-done.", action))
+        elif m.drift:
+            self.notice.addWidget(drift_bar(m.drift, w.button("Review & apply", style=w.ACCENT,
+                                                              on_click=self.apply_requested.emit)))
         elif self._install_result is not None:
             self.notice.addWidget(w.info_bar(*self._install_result))
         else:
@@ -297,15 +308,26 @@ class Dashboard(w.Page):
             self.status_icon.set_status("waiting")
             self.status_text.setText(status.capitalize())
         self._set_actions(state)
+        self._repos = repos
+        self._render_repos()
+
+    def _render_repos(self) -> None:
         w.clear_layout(self.repo_card.rows)
-        for rid, branch, dirty in repos:
-            caption = "not cloned" if branch is None else branch
-            row = w.ElidedRow("done" if branch else "waiting", rid)
+        removed = {d.repo for d in self.model.drift if d.repo and "removed" in d.text}
+        for rid, branch, dirty in self._repos:
+            gone = branch is None and rid in removed
+            caption = "removed outside the app" if gone else "not cloned" if branch is None else branch
+            row = w.ElidedRow("warning" if gone else "done" if branch else "waiting", rid)
             row.layout().setContentsMargins(16, 8, 16, 8)
             row.trailing.addWidget(w.label(caption, FontRole.Caption, w.SECONDARY))
             if dirty:
                 row.trailing.addWidget(w.label("· uncommitted changes", FontRole.Caption, w.SECONDARY))
             self.repo_card.add_row(row)
+
+    def show_drift(self) -> None:
+        self._show_notice()
+        if self._repos is not None:
+            self._render_repos()
 
     def _message(self, spec: tuple | None) -> None:
         w.clear_layout(self.banner)
@@ -355,6 +377,16 @@ class Dashboard(w.Page):
         problem = open_terminal(cmd, self.model.get("desktop.terminal", "auto"))
         if problem:
             self._message((w.SEV_INFO, "Open a terminal", problem))
+
+
+def drift_bar(items: list, action: QWidget) -> QWidget:
+    """Changes made outside the app; one per line when there are several, so none is cut off."""
+    n = len(items)
+    title = "Changed outside the app" if n == 1 else f"{n} changes outside the app"
+    short = n == 1 and len(items[0].text) <= 60
+    bar = w.info_bar(w.SEV_WARNING, title, drift_mod.summary(items), action, single_line=short)
+    bar.setToolTip(drift_mod.full_list(items))
+    return bar
 
 
 def run_title(run: activity.Run) -> str:
@@ -646,7 +678,10 @@ class ManagePage(QWidget):
         for key, title, form_cls in (("workspace", "Workspace", WorkspaceForm), ("docker", "Docker", DockerForm),
                                      ("shortcuts", "Shortcuts", ShortcutsForm)):
             page = w.Page(title)
-            page.add(form_cls(model))
+            form = form_cls(model)
+            page.add(form)
+            if key == "workspace":
+                self.workspace_form = form
             if key == "docker":
                 self.docker_rebuild = w.button("Rebuild image", "retry", on_click=self._rebuild)
                 page.add(w.SettingRow("retry", "Image " + model.resolved.image, self.docker_rebuild))
@@ -690,9 +725,11 @@ class ManagePage(QWidget):
         self.nav.selected.connect(self._show)
         model.changed.connect(self._update_pending)
         model.run_changed.connect(self._run_changed)
+        model.drift_changed.connect(self._drift_changed)
         self.current = "dashboard"
         self.nav.select("dashboard")
         self._update_pending()
+        model.refresh_drift(force=True)
 
     def _show(self, key: str) -> None:
         self.current = key
@@ -704,6 +741,7 @@ class ManagePage(QWidget):
         elif key == "settings":
             self.settings.sync()
         self._update_pending()
+        self.model.refresh_drift()
 
     def _update_pending(self) -> None:
         w.clear_layout(self.pending_holder)
@@ -711,12 +749,16 @@ class ManagePage(QWidget):
         for key, _, _, prefixes in NAV:
             if prefixes:
                 count = sum(1 for i in self.model.errors() if i.path.split(".")[0].split("[")[0] in prefixes)
-                self.nav.items[key].set_errors(count)
+                self.nav.items[key].set_badges(count, len(self.model.drift_in(NAV_GROUPS[key])))
         if self.stack.currentWidget() is self.review_page:
             return
         run_bar = self._run_bar()
         if run_bar is not None:
             self.pending_holder.addWidget(run_bar)
+            self.pending_box.setVisible(True)
+        drift_bar = self._drift_bar()
+        if drift_bar is not None:
+            self.pending_holder.addWidget(drift_bar)
             self.pending_box.setVisible(True)
         pending = self.model.pending_keys()
         if not pending:
@@ -735,6 +777,19 @@ class ManagePage(QWidget):
                          f"{n} pending change{'s' if n != 1 else ''}", message, actions)
         self.pending_holder.addWidget(bar)
         self.pending_box.setVisible(True)
+
+    def _drift_bar(self) -> QWidget | None:
+        """On Workspace, Docker and Shortcuts: what changed there outside the app."""
+        group = NAV_GROUPS.get(self.current)
+        items = self.model.drift_in(group) if group else []
+        if not items or self.model.applying:
+            return None
+        return drift_bar(items, w.button("Review & apply", on_click=self._open_review))
+
+    def _drift_changed(self) -> None:
+        self._update_pending()
+        self.dashboard.show_drift()
+        self.workspace_form.refresh()
 
     def _run_bar(self) -> QWidget | None:
         """The apply keeps showing while you look at other pages, and its result until you open it."""
@@ -757,6 +812,8 @@ class ManagePage(QWidget):
         self.docker_rebuild.setEnabled(not applying)
         self.settings.set_busy(applying)
         self._update_pending()
+        if not applying:
+            self.model.refresh_drift(force=True)
         if not applying and self.stack.currentWidget() is self.dashboard:
             self.dashboard.refresh()
 

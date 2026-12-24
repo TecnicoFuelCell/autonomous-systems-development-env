@@ -194,6 +194,43 @@ def test_settings_without_system_changes_are_saved_by_apply(app, home):
     win.close()
 
 
+def test_changes_outside_the_app_are_shown_without_a_popup(app, home):
+    import shutil
+
+    from tfc_devenman.gui.window import MainWindow
+
+    m = make_model(home)
+    win = MainWindow(m, demo=True)
+    win.show()
+    assert wait_until(lambda: win.start_page.start.isEnabled())
+    win.start_page.start.click()
+    win.wizard.go(3)
+    review = win.wizard.review
+    assert wait_until(lambda: review.state == "ready")
+    win.wizard.primary.click()
+    assert wait_until(lambda: review.state == "done", 60), review.state
+    win.wizard.primary.click()
+    manage = win.manage
+    assert wait_until(lambda: not m._drift_checking, 10) and m.drift == []
+
+    shutil.rmtree(m.resolved.repo_path(m.resolved.repo("vehicle")))  # deleted while the app was "closed"
+    m.refresh_drift(force=True)
+    assert wait_until(lambda: m.drift, 10)
+    assert m.drift_in("Workspace")[0].text == "vehicle was removed"
+    assert manage.nav.items["workspace"].badges.count() == 1
+    assert manage.dashboard.notice.count() == 1
+    manage.nav.select("workspace")
+    assert manage.pending_box.isVisible()
+    notes = [n for n in manage.workspace_form.findChildren(w_inline_error()) if n.isVisible() and n._label.text()]
+    assert any("Vehicle was removed" in n._label.text() for n in notes)
+    win.close()
+
+
+def w_inline_error():
+    from tfc_devenman.gui.widgets import InlineError
+    return InlineError
+
+
 def test_failed_build_offers_retry(app, home):
     from tfc_devenman.gui.window import MainWindow
 

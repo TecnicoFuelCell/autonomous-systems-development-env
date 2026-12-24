@@ -227,12 +227,12 @@ class FillBar(fluentqt.ProgressBar):
 
 
 class InlineError(QWidget):
-    """Field/row-level message under the affected row: critical icon + caption."""
+    """Field/row-level message under the affected row: status icon (critical by default) + caption."""
 
-    def __init__(self, indent: int = 0, parent=None):
+    def __init__(self, indent: int = 0, parent=None, status: str = "failed"):
         super().__init__(parent)
         self._label = label("", FontRole.Caption, SECONDARY, wrap=True)
-        lay = hbox(indent, StatusIcon("failed", 16), spacing=6)
+        lay = hbox(indent, StatusIcon(status, 16), spacing=6)
         lay.addWidget(self._label, 1)
         self.setLayout(lay)
         self.setVisible(False)
@@ -242,9 +242,11 @@ class InlineError(QWidget):
         self.setVisible(bool(text))
 
 
-def info_bar(severity, title: str, message: str = "", action: QWidget | None = None) -> fluentqt.InfoBar:
+def info_bar(severity, title: str, message: str = "", action: QWidget | None = None,
+             single_line: bool = True) -> fluentqt.InfoBar:
+    """single_line=False: the message wraps (and keeps line breaks), for lists that do not fit one line."""
     bar = fluentqt.InfoBar(title=title, message=message, severity=severity, isClosable=False, isOpen=True)
-    bar.setSingleLine(True)
+    bar.setSingleLine(single_line)
     bar.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
     bar.setPreferredWidth(10000)
     if action is not None:

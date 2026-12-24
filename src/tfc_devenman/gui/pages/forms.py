@@ -282,7 +282,8 @@ class WorkspaceForm(Form):
             toggle = fluentqt.ToggleSwitch(isOn=repo.enabled, onContent="", offContent="")
             toggle.toggled.connect(lambda on, r=repo.id: self._set_repo(r, {"enabled": bool(on)}))
             name = w.label(repo.id)
-            clone = m.found_clones.get(repo.id)
+            changed = next((d for d in m.drift if d.repo == repo.id), None) if repo.enabled else None
+            clone = None if changed is not None else m.found_clones.get(repo.id)
             lines = [f"Folder: {repo.folder}", f"URL: {repo.url}",
                      f"tfc enter {repo.id} opens: {'the repository' if repo.workspace == '.' else repo.workspace}"]
             if repo.id in ("core", "io"):
@@ -311,6 +312,12 @@ class WorkspaceForm(Form):
                 issues = [f"{repo.folder} already holds another repository ({conflict.clone.remote or 'no remote'})."
                           " Choose another folder in Edit."]
             err.set_text(issues[0] if issues else None)
+            note = w.InlineError(56, status="warning")
+            if changed is not None and not issues:
+                status = w.StatusIcon("warning", 16)
+                status.setToolTip("Changed outside the app")
+                sentence = changed.text[0].upper() + changed.text[1:] + "."
+                note.set_text(sentence + (" Review & apply clones it again." if "removed" in changed.text else ""))
             top = w.hbox(toggle, 8, w.Icon("repo", 20), spacing=8)
             top.addLayout(text, 1)
             if status is not None:
@@ -318,7 +325,7 @@ class WorkspaceForm(Form):
             top.addWidget(branch)
             top.addWidget(edit)
             row = w.HoverRow("\n".join(lines))
-            row.setLayout(w.vbox(top, err, spacing=2, margins=(16, 8, 12, 8)))
+            row.setLayout(w.vbox(top, err, note, spacing=2, margins=(16, 8, 12, 8)))
             self.repo_card.add_row(row)
 
     def _set_repo(self, repo_id: str, fields: dict) -> None:
@@ -449,7 +456,7 @@ class WorkspaceForm(Form):
         repo_sig = repr([(r.id, r.enabled, r.branch, r.folder, r.workspace, r.url) for r in m.resolved.repos]) + \
             repr([i.message for i in m.issues_under("repos")]) + \
             repr({k: (str(v.clone.path), v.clone.branch) for k, v in m.found_clones.items()}) + \
-            repr(sorted(m.clone_conflicts))
+            repr(sorted(m.clone_conflicts)) + repr([(d.repo, d.text) for d in m.drift if d.repo])
         if repo_sig != self._repo_sig:
             self._repo_sig = repo_sig
             self._build_repos()

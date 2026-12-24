@@ -8,7 +8,7 @@ import time
 import fluentqt
 from fluentqt import FontRole
 from PySide6.QtCore import QEvent, QObject, QTimer, Qt
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
 from tfc_devenman import APP_NAME, config as cfg
@@ -200,6 +200,10 @@ class MainWindow(fluentqt.Window):
     def attach(self, model: SetupModel) -> None:
         self.model = model
         model.run_changed.connect(self._run_changed)
+        # Coming back to the app (e.g. after deleting something in a terminal) re-checks the computer.
+        QGuiApplication.instance().applicationStateChanged.connect(
+            lambda state: state == Qt.ApplicationActive and self.manage is not None
+            and self.stack.currentWidget() is self.manage and model.refresh_drift())
         for key, value in self._pending_ui.items():
             model.set_ui(key, value)
         self._pending_ui.clear()
