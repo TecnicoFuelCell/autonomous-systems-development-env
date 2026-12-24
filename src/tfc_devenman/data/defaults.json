@@ -33,6 +33,7 @@
   },
   "desktop": {
     "enabled": false,
+    "name": "",
     "terminal": "auto",
     "on_desktop": false
   }

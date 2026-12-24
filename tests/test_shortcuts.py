@@ -64,6 +64,27 @@ def test_desktop_launcher_on_and_off(paths, runner):
     assert not entry.exists()
 
 
+def test_launcher_name_is_configurable_and_renames_the_launcher(paths, runner):
+    on = make_ctx(paths, runner, {"desktop": {"enabled": True}})
+    assert "Name=TFC tfc-autonomous\n" in desktop.render(on.resolved, ["tfc"])  # empty: automatic name
+    apply(only(build_plan(on), "desktop:"), on)
+
+    named = make_ctx(paths, runner, {"desktop": {"enabled": True, "name": "  Autonomous shell "}})
+    ops = only(build_plan(named), "desktop:")
+    assert len(ops) == 1  # the existing launcher is rewritten with the new name
+    apply(ops, named)
+    assert "Name=Autonomous shell\n" in (paths.applications_dir / "tfc-autonomous.desktop").read_text()
+
+
+def test_launcher_name_must_fit_on_one_line(paths):
+    from tfc_devenman import config as cfg
+
+    for name, message in (("two\nlines", "one line"), ("x" * 61, "at most 60")):
+        resolved, issues = cfg.resolve(cfg.effective_config({"desktop": {"name": name}}), paths.home, "x86")
+        found = [i for i in cfg.validate(resolved, issues) if i.path == "desktop.name"]
+        assert found and message in found[0].message
+
+
 def test_desktop_launcher_with_explicit_terminal(ctx):
     ctx.resolved.desktop["terminal"] = "gnome-terminal"
     text = desktop.render(ctx.resolved, ["tfc"])

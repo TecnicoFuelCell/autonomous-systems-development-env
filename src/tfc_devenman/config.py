@@ -511,6 +511,12 @@ def validate(resolved: Resolved, issues: list[Issue] | None = None) -> list[Issu
     for name in (resolved.shell.get("aliases") or {}):
         if not ALIAS_RE.match(name):
             out.append(Issue(f"shell.aliases.{name}", "Alias names use letters, numbers, - or _"))
+
+    launcher = resolved.desktop.get("name") or ""
+    if not isinstance(launcher, str) or any(ord(c) < 32 for c in launcher):
+        out.append(Issue("desktop.name", "Use a name on one line"))
+    elif len(launcher.strip()) > 60:
+        out.append(Issue("desktop.name", "Use at most 60 characters"))
     return out
 
 

@@ -16,6 +16,11 @@ def file_name(resolved: Resolved) -> str:
     return f"{resolved.container_name}.desktop"
 
 
+def launcher_name(resolved: Resolved) -> str:
+    """The name in the app menu: desktop.name, or 'TFC <container>' when left empty."""
+    return str(resolved.desktop.get("name") or "").strip() or f"TFC {resolved.container_name}"
+
+
 def render(resolved: Resolved, tfc_command: list[str]) -> str:
     terminal = resolved.desktop.get("terminal", "auto")
     enter = shlex.join(tfc_command + ["enter"])
@@ -26,7 +31,7 @@ def render(resolved: Resolved, tfc_command: list[str]) -> str:
     return "\n".join([
         "[Desktop Entry]",
         "Type=Application",
-        f"Name=TFC {resolved.container_name}",
+        f"Name={launcher_name(resolved)}",
         f"Comment=Open a terminal in the {resolved.container_name} container",
         f"Exec={exec_line}",
         "Icon=utilities-terminal",

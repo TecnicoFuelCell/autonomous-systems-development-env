@@ -27,6 +27,7 @@ LABELS = {
     "shell.enabled": "terminal shortcuts",
     "shell.aliases": "aliases",
     "desktop.enabled": "desktop launcher",
+    "desktop.name": "launcher name",
     "desktop.terminal": "terminal app",
     "desktop.on_desktop": "launcher on the desktop",
 }

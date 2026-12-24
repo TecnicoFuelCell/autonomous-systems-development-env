@@ -650,6 +650,11 @@ class ShortcutsForm(Form):
         self.desktop.toggled.connect(lambda on: model.set("desktop.enabled", bool(on)))
         L.addWidget(w.SettingRow("launcher", "Desktop launcher", self.desktop,
                                  tooltip="App menu entry that opens a terminal inside the container"))
+        self.launcher_name = line_edit(width=220)
+        self.launcher_name.textEdited.connect(lambda t: model.set("desktop.name", t))
+        self.launcher_name_row = w.SettingRow("edit", "Launcher name", self.launcher_name,
+                                              tooltip="The name shown in the app menu and on the desktop")
+        L.addWidget(self.launcher_name_row)
         self.on_desktop = fluentqt.ToggleSwitch(onContent="On", offContent="Off")
         self.on_desktop.toggled.connect(lambda on: model.set("desktop.on_desktop", bool(on)))
         self.on_desktop_row = w.SettingRow("desktop", "Also on the desktop", self.on_desktop)
@@ -720,3 +725,7 @@ class ShortcutsForm(Form):
         if self.on_desktop.isOn() != on_desk:
             self.on_desktop.setIsOn(on_desk)
         self.on_desktop_row.setEnabled(desk)
+        sync_text(self.launcher_name, m.get("desktop.name", "") or "")
+        self.launcher_name.setPlaceholderText(f"TFC {m.resolved.container_name}")
+        self.launcher_name_row.set_error(m.issue_at("desktop.name"))
+        self.launcher_name_row.setEnabled(desk)
