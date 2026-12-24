@@ -140,10 +140,8 @@ def pick_workspace(parent: QWidget, model, url: str, branch: str, current: str, 
     palette.setEmptyText(f"Reading the folders in {branch}…")
     actions: list[QAction] = []
 
-    def add(path: str, text: str, group: str) -> None:
+    def add(path: str, group: str) -> None:
         label = "Repository root (.)" if path == "." else path
-        if text:
-            label += f"  ·  {text}"
         if path == current:
             label += "  ·  current"
         action = QAction(label, palette)
@@ -155,10 +153,10 @@ def pick_workspace(parent: QWidget, model, url: str, branch: str, current: str, 
         palette.clearCommands()
         actions.clear()
         suggested, others = repo_tree.candidates(tree)
-        for c in suggested:
-            add(c.path, c.hint, "Suggested")
+        for d in suggested:
+            add(d, "Suggested")
         for d in others:
-            add(d, "", "All folders")
+            add(d, "All folders")
         palette.setEmptyText("No folder matches")
 
     key = (url, branch)

@@ -12,6 +12,7 @@ from tfc_devenman.modules.repos import GIT_ENV
 from tfc_devenman.runner import Runner, clean_env
 
 MAX_DEPTH = 4
+MAX_SUGGESTION_DEPTH = 2  # "ros2_ws" or "apps/ros2_ws"; deeper matches are packages, not the root
 
 
 @dataclass
@@ -19,12 +20,6 @@ class RepoTree:
     dirs: list[str] = field(default_factory=list)      # every folder, POSIX paths relative to the repo
     files: list[str] = field(default_factory=list)
     submodules: list[str] = field(default_factory=list)
-
-
-@dataclass
-class Candidate:
-    path: str       # "." for the repository itself
-    hint: str
 
 
 def parse_ls_tree(output: str) -> RepoTree:
@@ -68,23 +63,20 @@ def read_branch(runner: Runner, url: str, branch: str, local_repo: Path | None =
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def candidates(tree: RepoTree) -> tuple[list[Candidate], list[str]]:
-    """Suggested ROS workspaces first, then every other folder (hidden folders skipped)."""
-    packages = [posixpath.dirname(f) or "." for f in tree.files if posixpath.basename(f) == "package.xml"]
-    dirs = set(tree.dirs)
-    suggested: list[Candidate] = []
-    if packages or tree.submodules:
-        n = len(packages)
-        suggested.append(Candidate(".", f"{n} ROS package{'s' if n != 1 else ''}" if n else ""))
-    for d in sorted(dirs, key=lambda p: (p.count("/"), p)):
-        src = f"{d}/src"
-        if src in dirs or any(s.startswith(src + "/") for s in tree.submodules):
-            n = sum(1 for p in packages if p.startswith(src + "/"))
-            n += sum(1 for s in tree.submodules if s.startswith(src + "/"))
-            suggested.append(Candidate(d, f"{n} package{'s' if n != 1 else ''} in src/"))
-    if not suggested:
-        suggested.append(Candidate(".", ""))
-    taken = {c.path for c in suggested}
-    others = [d for d in sorted(dirs)
-              if d not in taken and d.count("/") < MAX_DEPTH and not any(p.startswith(".") for p in d.split("/"))]
+def candidates(tree: RepoTree) -> tuple[list[str], list[str]]:
+    """Suggested ROS workspace roots, then every other folder ("." is the repository itself).
+
+    A workspace root is a short path whose folder name contains "ros2" (ros2_ws,
+    ros2-vehicle); folders inside one are its packages, not another workspace.
+    """
+    visible = sorted({d for d in tree.dirs + tree.submodules if not any(p.startswith(".") for p in d.split("/"))})
+    named = sorted((d for d in visible if "ros2" in posixpath.basename(d).lower()
+                    and d.count("/") < MAX_SUGGESTION_DEPTH), key=lambda p: (p.count("/"), len(p), p))
+    suggested: list[str] = []
+    for d in named:
+        if not any(d.startswith(s + "/") for s in suggested):
+            suggested.append(d)
+    suggested = suggested or ["."]
+    others = ([] if "." in suggested else ["."]) + \
+        [d for d in visible if d not in suggested and d.count("/") < MAX_DEPTH]
     return suggested, others

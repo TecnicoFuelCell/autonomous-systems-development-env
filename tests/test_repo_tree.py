@@ -26,16 +26,31 @@ VEHICLE_TREE = "\n".join([
 
 def test_simulation_suggests_ros2_ws():
     suggested, others = repo_tree.candidates(repo_tree.parse_ls_tree(SIM_TREE))
-    assert [c.path for c in suggested] == [".", "ros2_ws"]
-    assert suggested[1].hint == "3 packages in src/"
-    assert ".github" not in others and "ros2_ws/src/sim" in others
+    assert suggested == ["ros2_ws"]
+    assert others[0] == "." and ".github" not in others and "ros2_ws/src/sim" in others
 
 
-def test_vehicle_suggests_the_repository_root():
+def test_vehicle_suggests_its_ros2_folder_without_a_src_folder():
     suggested, others = repo_tree.candidates(repo_tree.parse_ls_tree(VEHICLE_TREE))
-    assert [c.path for c in suggested] == ["."]
-    assert "2 ROS packages" in suggested[0].hint
-    assert "ros2-vehicle" in others and "docs" in others
+    assert suggested == ["ros2-vehicle"]
+    assert "." in others and "docs" in others
+
+
+def test_packages_and_deep_folders_named_ros2_are_not_suggested():
+    tree = repo_tree.parse_ls_tree("\n".join([
+        "040000 tree a1\tros2_ws",
+        "040000 tree a2\tros2_ws/ros2_bridge",         # a package inside the workspace
+        "040000 tree a3\ttools",
+        "040000 tree a4\ttools/ROS2-legacy",           # short and named ros2: another root
+        "040000 tree a5\tthird_party/x/ros2_driver",  # too deep to be a workspace root
+    ]))
+    suggested, _ = repo_tree.candidates(tree)
+    assert suggested == ["ros2_ws", "tools/ROS2-legacy"]
+
+
+def test_no_ros2_folder_suggests_the_repository_root():
+    suggested, others = repo_tree.candidates(repo_tree.parse_ls_tree("040000 tree a1\tdocs"))
+    assert suggested == ["."] and others == ["docs"]
 
 
 def test_read_branch_uses_a_tree_only_clone():
