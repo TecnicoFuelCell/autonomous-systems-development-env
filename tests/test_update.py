@@ -75,6 +75,42 @@ def test_no_release_yet_is_a_clear_message(monkeypatch, paths):
         update.check(paths, force=True)
 
 
+def test_connection_failures_say_why(monkeypatch, paths):
+    import socket
+    import ssl
+    from urllib.error import URLError
+
+    cert = ssl.SSLCertVerificationError(1, "certificate verify failed")
+    cert.verify_message = "unable to get local issuer certificate"
+    cases = {
+        URLError(cert): "could not be verified (unable to get local issuer certificate)",
+        URLError(socket.gaierror(-3, "Temporary failure in name resolution")): "address could not be found",
+        URLError(TimeoutError("timed out")): "did not answer in time",
+        URLError("unknown url type: https"): "cannot open secure (HTTPS) connections",
+        URLError(ConnectionRefusedError(111, "Connection refused")): "Could not connect to GitHub: [Errno 111]",
+    }
+    for exc, expected in cases.items():
+        def failing(url, timeout, exc=exc):
+            raise exc
+
+        monkeypatch.setattr(update, "_open", failing)
+        with pytest.raises(update.UpdateError) as caught:
+            update.check(paths, force=True)
+        assert expected in caught.value.fix, (expected, caught.value.fix)
+
+
+def test_the_system_certificate_bundle_is_loaded(monkeypatch, tmp_path):
+    import ssl
+
+    bundle = tmp_path / "ca.crt"
+    bundle.write_text("")
+    loaded = []
+    monkeypatch.setattr(update, "SYSTEM_CA_FILES", (str(tmp_path / "missing.crt"), str(bundle)))
+    monkeypatch.setattr(ssl.SSLContext, "load_verify_locations", lambda self, cafile=None, **k: loaded.append(cafile))
+    update._ssl_context()
+    assert [f for f in loaded if f] == [str(bundle)]  # Windows also loads its own store (cadata, no file)
+
+
 def test_install_release_verifies_unpacks_and_installs(monkeypatch, paths):
     fake_github(monkeypatch)
     seen = []

@@ -12,6 +12,8 @@ import json
 import platform
 import re
 import shutil
+import socket
+import ssl
 import tarfile
 import time
 from dataclasses import asdict, dataclass
@@ -61,9 +63,43 @@ def asset_name(machine: str | None = None) -> str:
     return f"tfc-devenman-linux-{arch}.tar.gz"
 
 
+# The bundled OpenSSL may look for root certificates where the build machine kept them;
+# the system's bundle is loaded as well so HTTPS works on every distribution.
+SYSTEM_CA_FILES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem")
+
+
+def _ssl_context() -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    for path in SYSTEM_CA_FILES:
+        if Path(path).is_file():
+            try:
+                ctx.load_verify_locations(cafile=path)
+                break
+            except (OSError, ssl.SSLError):
+                continue
+    return ctx
+
+
 def _open(url: str, timeout: float):
     headers = {"User-Agent": f"tfc-devenman/{__version__}", "Accept": "application/vnd.github+json"}
-    return urlopen(Request(url, headers=headers), timeout=timeout)
+    return urlopen(Request(url, headers=headers), timeout=timeout, context=_ssl_context())
+
+
+def why(exc: BaseException) -> str:
+    """What went wrong talking to GitHub, in words (the reason, not just 'network')."""
+    reason = getattr(exc, "reason", exc)
+    text = str(reason) or type(reason).__name__
+    if isinstance(reason, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in text:
+        return f"The secure connection to GitHub could not be verified ({getattr(reason, 'verify_message', text)})."
+    if isinstance(reason, socket.gaierror):
+        return "GitHub's address could not be found (DNS). Check the network connection."
+    if isinstance(reason, (TimeoutError, socket.timeout)) or "timed out" in text:
+        return "GitHub did not answer in time. Try again."
+    if "unknown url type: https" in text:
+        return "This build cannot open secure (HTTPS) connections."
+    if isinstance(exc, ValueError) and not isinstance(exc, OSError):
+        return "GitHub sent an answer that could not be read. Try again later."
+    return f"Could not connect to GitHub: {text}"
 
 
 def latest(timeout: float = 15) -> Release:
@@ -74,8 +110,8 @@ def latest(timeout: float = 15) -> Release:
         if exc.code == 404:
             raise UpdateError("No release published yet") from None
         raise UpdateError("Could not check for updates", f"GitHub answered {exc.code}. Try again later.") from None
-    except (URLError, OSError, ValueError):
-        raise UpdateError("Could not check for updates", "Check the network connection, then try again.") from None
+    except (URLError, OSError, ValueError) as exc:
+        raise UpdateError("Could not check for updates", why(exc)) from None
     assets = {a.get("name"): a.get("browser_download_url") for a in data.get("assets", [])}
     return Release(str(data.get("tag_name", "")).lstrip("v"), data.get("html_url") or RELEASES_PAGE,
                    assets.get(asset_name()), assets.get("SHA256SUMS"))
@@ -129,7 +165,7 @@ def download(release: Release, folder: Path, progress: Callable[[int, int], None
     except (URLError, OSError) as exc:
         if isinstance(exc, HTTPError):
             raise UpdateError("Download failed", f"GitHub answered {exc.code}. Try again later.") from None
-        raise UpdateError("Download failed", "Check the network connection, then try again.") from None
+        raise UpdateError("Download failed", why(exc)) from None
     if digest.hexdigest() != expected:
         raise UpdateError("The download is damaged", "The checksum does not match. Try again.")
     return target

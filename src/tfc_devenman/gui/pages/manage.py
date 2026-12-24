@@ -642,7 +642,8 @@ class SettingsPage(w.Page):
     def _message(self, spec: tuple | None) -> None:
         w.clear_layout(self.banner)
         if spec:
-            self.banner.addWidget(w.info_bar(*spec))
+            long = len(spec) > 2 and len(spec[2]) > 70  # e.g. why an update check failed
+            self.banner.addWidget(w.info_bar(*spec, single_line=not long))
 
     def _import(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Import settings", str(self.model.paths.home),
