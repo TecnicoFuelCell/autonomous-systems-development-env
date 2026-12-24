@@ -83,6 +83,7 @@ class SetupModel(QObject):
     run_changed = Signal()
     drift_changed = Signal()
     drift_checked = Signal()  # after every check, changed or not
+    update_changed = Signal()
 
     def __init__(self, paths: AppPaths, runner: Runner, platform: PlatformInfo,
                  tfc_command: list[str] | None = None):
@@ -101,6 +102,7 @@ class SetupModel(QObject):
         self.run: RunInfo | None = None
         self.recovery = None              # plan.Recovery after an interrupted apply
         self.drift: list = []             # drift.Drift: what no longer matches the saved settings
+        self.update_release = None        # update.Release when a newer version of the app exists
         self._drift_checking = False
         self._drift_again = False
         self._drift_at = 0.0
@@ -155,6 +157,30 @@ class SetupModel(QObject):
         if self.run is not None and not self.run.active and not self.run.seen:
             self.run.seen = True
             self.run_changed.emit()
+
+    # ---------------------------------------------------------------- app updates
+    def check_update(self, force: bool = False, on_done=None) -> None:
+        """Ask GitHub for a newer release in the background (at most daily unless forced)."""
+        from tfc_devenman import update
+        from tfc_devenman.gui.workers import run_async
+
+        paths = self.paths
+
+        def work():
+            try:
+                return update.check(paths, force), None
+            except update.UpdateError as exc:
+                return None, exc
+
+        def done(result) -> None:
+            release, error = result
+            if error is None and release != self.update_release:
+                self.update_release = release
+                self.update_changed.emit()
+            if on_done:
+                on_done(release, error)
+
+        run_async(work, done)
 
     # ---------------------------------------------------------------- changed outside the app
     def drift_in(self, group: str) -> list:

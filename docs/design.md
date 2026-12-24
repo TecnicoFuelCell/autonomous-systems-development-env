@@ -21,7 +21,6 @@ content as a workaround; the proper fix belongs in FluentQt.
 
 - First real release: verify the bundle on an Ubuntu 24.04 desktop and a
   JetPack 7 Jetson (X11 and Wayland, app-menu entry, `tfc enter`).
-- In-app update check.
 - Dashboard: pull / re-clone actions per repository.
 - Narrow windows: collapse the wizard rail and navigation list to icons.
 - `Toast` for background events (e.g. the container stops while the app is open).
@@ -712,8 +711,17 @@ output.
   `install-app` in a clean `ubuntu:24.04` container without Python, then
   publishes the archives, `SHA256SUMS` and `install.sh`. Running the workflow by
   hand builds the archives without publishing.
-- Updates: not yet. The versioned install folder allows checking for and
-  switching to a new release later.
+- Updates (`src/tfc_devenman/update.py`): the app asks GitHub's public API for
+  the latest release when the management area opens (at most once a day,
+  cached in `~/.local/state/tfc-devenman/update.json`; never in demo mode) and
+  from Settings › About › Check for updates. A newer version shows a bar on the
+  Dashboard (lowest priority) and a row in Settings with What's new and
+  Download and install: the archive for this CPU is downloaded, verified
+  against the release's `SHA256SUMS`, unpacked and installed next to the
+  current version (same atomic install, previous version kept, the running
+  version never deleted), then Restart now starts the new version. Not while an
+  apply runs. From source (not the bundle) the row only says "update with git
+  pull". CLI: `tfc update` (`--check`, `--yes`).
 
 ## Changes in autonomous-systems-docker
 

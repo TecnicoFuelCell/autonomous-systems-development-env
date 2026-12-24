@@ -267,6 +267,32 @@ def test_docker_events_are_filtered_to_our_container_and_image():
     assert parse_event("garbage", names) is None
 
 
+def test_an_available_update_shows_in_settings_and_on_the_dashboard(app, home):
+    from tfc_devenman.gui.window import MainWindow
+    from tfc_devenman.update import Release
+
+    m = make_model(home)
+    m.save()
+    m.refresh_drift = lambda force=False: None  # nothing applied here; drift would take the Dashboard notice
+    win = MainWindow(m, demo=True)
+    win.show()
+    manage = win.manage
+    manage.nav.select("settings")
+    assert not manage.settings.update_row.isVisible()  # hidden until an update is known
+    manage.nav.select("dashboard")
+    m.update_release = Release("9.9.9", "https://example/releases/tag/v9.9.9", "https://dl/a", "https://dl/s")
+    m.update_changed.emit()
+    pump(100)
+    bars = [manage.dashboard.notice.itemAt(i).widget() for i in range(manage.dashboard.notice.count())]
+    assert any("9.9.9" in b.title() for b in bars if hasattr(b, "title"))
+    manage.nav.select("settings")
+    pump(100)
+    row = manage.settings.update_row
+    assert row.isVisible() and row.title.text() == "Version 9.9.9 is available"
+    assert not row.button.isVisible()  # running from source: no install button, git pull instead
+    win.close()
+
+
 def w_inline_error():
     from tfc_devenman.gui.widgets import InlineError
     return InlineError

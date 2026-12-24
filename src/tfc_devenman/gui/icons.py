@@ -34,6 +34,7 @@ ICONS = {
     "alias": "keyboard",
     "launcher": "window_new",
     "info": "info",
+    "update": "arrow_download",
 }
 
 # status -> (icon, color token)

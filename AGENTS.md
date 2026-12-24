@@ -42,7 +42,8 @@ See "Not done yet" in the design doc for the remaining work.
 - `activity.py`: run history (`~/.local/state/tfc-devenman/logs/*.json`).
 - `entry.py`: entry of the downloaded bundle (`tfc-devenman` = app,
   `tfc-devenman cli ...` = CLI). `install.py`: install/uninstall the bundle for the
-  user and the `tfc` command path generated launchers use. Packaging lives in
+  user and the `tfc` command path generated launchers use. `update.py`: check
+  GitHub releases, download, verify (SHA256SUMS) and install a newer version. Packaging lives in
   `packaging/` (PyInstaller spec, `build.sh`, `install.sh`); releases in
   `.github/workflows/release.yml`. See "Packaging" in the design doc.
 - `gui/`: `main.py` (entry, `--demo`), `window.py` (title bar, text size

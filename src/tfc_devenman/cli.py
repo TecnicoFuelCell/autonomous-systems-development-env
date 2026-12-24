@@ -13,6 +13,7 @@ from typing import Sequence
 from tfc_devenman import APP_NAME, __version__, activity, app, compose, config as cfg
 from tfc_devenman import enter as enter_mod
 from tfc_devenman import install as install_mod
+from tfc_devenman import update as update_mod
 from tfc_devenman.errors import FriendlyError, TaskError
 from tfc_devenman.modules import checks as checks_mod
 from tfc_devenman.modules import docker as docker_mod
@@ -437,6 +438,46 @@ def cmd_uninstall_app(args, out: Out) -> int:
     return 0
 
 
+def cmd_update(args, out: Out) -> int:
+    paths = _paths(args)
+    try:
+        release = update_mod.check(paths, force=True)
+    except update_mod.UpdateError as exc:
+        out.error(FriendlyError(exc.title, exc.fix))
+        return 1
+    if release is None:
+        out.status("done", f"tfc-devenman {__version__} is the latest version.")
+        return 0
+    out.status("info", f"Version {release.version} is available (you have {__version__}): {release.page}")
+    if args.check:
+        return 0
+    if not install_mod.frozen():
+        out.line("  Running from source: update with git pull.")
+        return 0
+    if not args.yes:
+        if not sys.stdin.isatty():
+            out.line("Run with --yes to update without asking.")
+            return 2
+        if input(f"Download and install {release.version}? [y/N] ").strip().lower() not in ("y", "yes"):
+            return 1
+    shown = {"pct": -10}
+
+    def progress(done: int, total: int) -> None:
+        pct = done * 100 // total if total else 0
+        if pct >= shown["pct"] + 10:
+            shown["pct"] = pct
+            out.dim(f"downloading {pct}%", 2)
+
+    try:
+        done = update_mod.install_release(paths, release, progress)
+    except update_mod.UpdateError as exc:
+        out.error(FriendlyError(exc.title, exc.fix))
+        return 1
+    install_mod.refresh_launchers(paths)
+    out.status("done", f"Installed tfc-devenman {done.version}. Restart the app to use it.")
+    return 0
+
+
 # --------------------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -479,6 +520,9 @@ def build_parser() -> argparse.ArgumentParser:
     ci = csub.add_parser("import", help="read settings from a .tfc.json file")
     ci.add_argument("file")
 
+    up = sub.add_parser("update", help="check for a newer tfc-devenman and install it")
+    up.add_argument("--check", action="store_true", help="only tell whether a newer version exists")
+    up.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
     sub.add_parser("install-app", help="install this downloaded app for your user (app menu, ~/.local/bin)")
     u = sub.add_parser("uninstall-app", help="remove the app and its shortcuts (settings and repositories stay)")
     u.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
@@ -500,6 +544,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "plan": cmd_plan,
         "apply": cmd_apply,
         "config": cmd_config,
+        "update": cmd_update,
         "install-app": cmd_install_app,
         "uninstall-app": cmd_uninstall_app,
         "up": _locked(lambda a, o: _compose_passthrough(a, o, "up", "-d", "--no-build")),

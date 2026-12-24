@@ -199,8 +199,9 @@ def _install(paths: AppPaths, source: Path, version: str) -> Installed:
 
 def _prune(vdir: Path, keep: set) -> None:
     """Keep the installed and the previous version; drop older ones and leftovers."""
+    running = bundle_dir()
     for child in vdir.iterdir():
-        if child.is_dir() and child.name not in keep:
+        if child.is_dir() and child.name not in keep and child.resolve() != running:
             shutil.rmtree(child, ignore_errors=True)
 
 

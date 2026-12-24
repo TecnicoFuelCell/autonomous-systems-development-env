@@ -30,6 +30,9 @@ Either way it lands in `~/.local/share/tfc-devenman`, with an app-menu entry and
 `tfc-devenman` in `~/.local/bin`. Remove it with `tfc uninstall-app` or from
 Settings (your settings, repositories and container stay).
 
+The app checks for new versions and installs them from Settings › About (or
+`tfc update`).
+
 ## Releasing
 
 Set `__version__` in `src/tfc_devenman/__init__.py`, commit, then push a matching

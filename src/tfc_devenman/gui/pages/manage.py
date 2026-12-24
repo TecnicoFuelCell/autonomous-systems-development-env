@@ -18,11 +18,13 @@ from tfc_devenman.gui.model import SetupModel
 from tfc_devenman.gui.pages.forms import DockerForm, ListCard, ShortcutsForm, WorkspaceForm
 from tfc_devenman.gui.pages.review import ReviewApplyView
 from tfc_devenman.gui.terminal import open_terminal
+from tfc_devenman.gui.updater import UpdateRow
 from tfc_devenman.gui.watcher import EnvironmentWatcher
 from tfc_devenman.gui.workers import run_async
 from tfc_devenman.modules import docker as docker_mod
 from tfc_devenman.plan import ApplyBusy, Op
 from tfc_devenman.runlock import LockBusy, RunLock
+from tfc_devenman.runner import SystemRunner
 
 NAV = [
     ("dashboard", "dashboard", "Dashboard", None),
@@ -141,6 +143,7 @@ class NavList(QWidget):
 class Dashboard(w.Page):
     rebuild_requested = Signal()
     open_activity = Signal()
+    open_settings = Signal()
     apply_requested = Signal()
 
     def __init__(self, model: SetupModel, parent=None):
@@ -263,6 +266,10 @@ class Dashboard(w.Page):
             bar = installer.offer_bar(m, self._installed)
             if bar is not None:
                 self.notice.addWidget(bar)
+            elif m.update_release is not None:
+                view = w.button("View", on_click=self.open_settings.emit)
+                self.notice.addWidget(w.info_bar(w.SEV_INFO, f"Version {m.update_release.version} is available",
+                                                 "Download and install it from Settings.", view))
 
     def _installed(self, notice) -> None:
         self._install_result = notice
@@ -558,11 +565,31 @@ class SettingsPage(w.Page):
                                   QUrl.fromLocalFile(str(model.paths.config_dir))))))
         self.add(w.section_header("About"))
         self.app_row = w.SettingRow("info", f"tfc-devenman {__version__}")
+        self.check_button = w.button("Check for updates", on_click=self._check_update)
         self.app_button = w.button("", on_click=self._install_or_uninstall)
+        self.app_row.add_control(self.check_button)
         self.app_row.add_control(self.app_button)
         self.add(self.app_row)
+        self.update_row = UpdateRow(model, self._message)
+        self.add(self.update_row)
         self.finish()
         self.sync()
+
+    def _check_update(self) -> None:
+        self.check_button.setEnabled(False)
+        self.check_button.setText("Checking…")
+
+        def done(release, error) -> None:
+            self.check_button.setEnabled(True)
+            self.check_button.setText("Check for updates")
+            if error is not None:
+                self._message((w.SEV_WARNING, error.title, error.fix))
+            elif release is None:
+                self._message((w.SEV_SUCCESS, "You have the latest version", f"tfc-devenman {__version__}"))
+            else:
+                self._message(None)
+
+        self.model.check_update(force=True, on_done=done)
 
     def _sync_app_button(self) -> None:
         kind = installer.offer(self.model)
@@ -676,6 +703,7 @@ class ManagePage(QWidget):
         self.dashboard = Dashboard(model)
         self.dashboard.rebuild_requested.connect(self._rebuild)
         self.dashboard.open_activity.connect(lambda: self.nav.select("activity"))
+        self.dashboard.open_settings.connect(lambda: self.nav.select("settings"))
         self.dashboard.apply_requested.connect(lambda: self._open_review())
         self.pages["dashboard"] = self.dashboard
         for key, title, form_cls in (("workspace", "Workspace", WorkspaceForm), ("docker", "Docker", DockerForm),
@@ -738,6 +766,9 @@ class ManagePage(QWidget):
         self.watcher.changed.connect(self._outside_change)
         self.watcher.container_changed.connect(lambda _action: self._outside_change())
         QCoreApplication.instance().aboutToQuit.connect(self.watcher.stop)
+        model.update_changed.connect(self.dashboard.show_drift)
+        if isinstance(model.runner, SystemRunner):  # never from demo mode or tests
+            model.check_update()
 
     def _outside_change(self) -> None:
         self.model.refresh_drift(force=True)
